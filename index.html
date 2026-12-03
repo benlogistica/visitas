@@ -8418,7 +8418,7 @@ mark.search-hl {
 const CONFIG = {
   SUPABASE_URL: 'https://qrlnbtxscjrmnpfjbtvv.supabase.co',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFybG5idHhzY2pybW5wZmpidHZ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1NjM5MTksImV4cCI6MjA5MjEzOTkxOX0.1NWzT79-2agX9WO8qkJAk9dnpvmyaKLD9zRjKOBaDUE',
-  APP_VERSION: '1.0.0-alpha.sprint9.32.491-busca-performance',
+  APP_VERSION: '1.0.0-alpha.sprint9.32.492-recolher-avisos',
   APP_NAME: 'B&N Logística',
   GPS_RADIUS_METERS: 500,
   MARGIN_TIME_MINUTES: 90,
@@ -27861,6 +27861,53 @@ function _perfKpisTodasHtml(st, desk) {
     : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;">${cTotal}${cVis}${cEmp}${cDev}</div>`;
 }
 
+// 9.32.492 (pedido do Edu): os avisos do topo da Performance podem ser recolhidos.
+// Recolhido vira uma linha só ("12 hospitais esfriando · Ver"). Toda segunda-feira
+// volta aberto sozinho, para a pessoa rever no começo da semana.
+// Fica guardado no aparelho, por pessoa.
+window._perfBanners = window._perfBanners || {};
+function _perfChaveRecolher(chave) {
+  const u = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
+  return 'perfRecolher:' + (u?.id || '') + ':' + chave;
+}
+function _perfBannerRecolhido(chave) {
+  try {
+    const em = Number(localStorage.getItem(_perfChaveRecolher(chave)) || 0);
+    if (!em) return false;
+    const seg = new Date();
+    seg.setHours(0, 0, 0, 0);
+    seg.setDate(seg.getDate() - ((seg.getDay() + 6) % 7));   // segunda-feira desta semana, 0h
+    return em >= seg.getTime();
+  } catch (e) { return false; }
+}
+function _perfBtnRecolher(chave, cor) {
+  return `<button type="button" onclick="window._perfRecolherBanner('${chave}', true)" title="Recolher. Volta aberto na segunda-feira."
+    style="flex-shrink:0;align-self:flex-start;background:rgba(255,255,255,0.7);border:1px solid rgba(146,64,14,0.25);color:${cor};border-radius:8px;padding:4px 8px;font-size:11px;font-weight:700;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:2px;">
+    Recolher<span class="material-symbols-rounded" style="font-size:16px;">expand_less</span></button>`;
+}
+function _perfBannerRecolhivel(chave, abertoHtml, o) {
+  const gera = () => _perfBannerRecolhido(chave)
+    ? `<div id="perfBn-${chave}"><button type="button" onclick="window._perfRecolherBanner('${chave}', false)"
+         style="width:100%;display:flex;align-items:center;gap:8px;background:${o.bg};border:1px solid ${o.borda};border-radius:10px;padding:8px 12px;margin-bottom:12px;cursor:pointer;font-family:inherit;font-size:12.5px;color:${o.cor};text-align:left;">
+         <span class="material-symbols-rounded" style="font-size:18px;color:${o.corIcone};flex-shrink:0;">${o.icone}</span>
+         <span style="flex:1;min-width:0;">${o.resumo}</span>
+         <span style="font-size:11.5px;font-weight:700;flex-shrink:0;">Ver</span>
+         <span class="material-symbols-rounded" style="font-size:17px;flex-shrink:0;">expand_more</span>
+       </button></div>`
+    : `<div id="perfBn-${chave}">${abertoHtml}</div>`;
+  window._perfBanners[chave] = gera;
+  return gera();
+}
+window._perfRecolherBanner = function(chave, recolher) {
+  try {
+    if (recolher) localStorage.setItem(_perfChaveRecolher(chave), String(Date.now()));
+    else localStorage.removeItem(_perfChaveRecolher(chave));
+  } catch (e) {}
+  const el = document.getElementById('perfBn-' + chave);
+  const gera = window._perfBanners[chave];
+  if (el && gera) el.outerHTML = gera();
+};
+
 function _perfRender() {
   const container = document.getElementById('perfContent');
   if (!container) return;
@@ -27881,12 +27928,16 @@ function _perfRender() {
   const { totInst, instComVendas, instSemMatch, totVisitas, totFaturamento, totQtdNotas, totDevolucao, totQtdDevolucoes, fatMedioMensal, qtdNotasMediaMensal, unidadeDivisor, rows, oportunidades } = state;
 
   // Banner de matching
-  const bannerMatch = instSemMatch > 0 ? `
+  const bannerMatch = instSemMatch > 0 ? _perfBannerRecolhivel('semcnpj', `
     <div style="background:linear-gradient(135deg,#FFF8E5 0%,#FFF2CC 100%);border:1px solid rgba(245,158,11,0.3);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:12.5px;color:var(--brand-navy);display:flex;align-items:center;gap:10px;">
       <span class="material-symbols-rounded" style="font-size:20px;color:#D97706;flex-shrink:0;">info</span>
-      <span><strong>${instSemMatch}</strong> ${instSemMatch === 1 ? 'instituição visitada não foi mapeada' : 'instituições visitadas não foram mapeadas'} no sistema de faturamento. Peça ao admin pra cadastrar o CNPJ delas (as vendas desses hospitais não aparecem nos valores abaixo).</span>
+      <span style="flex:1;"><strong>${instSemMatch}</strong> ${instSemMatch === 1 ? 'instituição visitada não foi mapeada' : 'instituições visitadas não foram mapeadas'} no sistema de faturamento. Peça ao admin pra cadastrar o CNPJ delas (as vendas desses hospitais não aparecem nos valores abaixo).</span>
+      ${_perfBtnRecolher('semcnpj', '#92400E')}
     </div>
-  ` : '';
+  `, {
+    resumo: `<strong>${instSemMatch}</strong> ${instSemMatch === 1 ? 'instituição sem CNPJ' : 'instituições sem CNPJ'} no faturamento`,
+    icone: 'info', bg: '#FFF8E5', borda: 'rgba(245,158,11,0.3)', cor: '#92400E', corIcone: '#D97706',
+  }) : '';
 
   // Sprint 9.32.24: detecta mobile pra ajustar layout
   const isDeskPerf = isDesktop();
@@ -28027,11 +28078,12 @@ function _perfRender() {
     .filter(r => r.ultima_visita && (_agoraP - new Date(r.ultima_visita).getTime()) > _limiteEsfriar)
     .sort((a, b) => new Date(a.ultima_visita) - new Date(b.ultima_visita))
     .slice(0, 12);
-  const bannerEsfriando = esfriandoNutri.length > 0 ? `
+  const bannerEsfriando = esfriandoNutri.length > 0 ? _perfBannerRecolhivel('esfriando', `
     <div style="background:linear-gradient(135deg,#FFF8EE 0%,#FFEFD6 100%);border:1px solid rgba(245,158,11,0.35);border-radius:12px;padding:12px 15px;margin-bottom:14px;">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
         <span class="material-symbols-rounded" style="font-size:19px;color:#B45309;">ac_unit</span>
-        <div style="font-family:var(--font-display);font-weight:700;color:#92400E;font-size:13.5px;">${esfriandoNutri.length} ${esfriandoNutri.length === 1 ? 'hospital seu está esfriando' : 'hospitais seus estão esfriando'}, sem visita há mais de 30 dias</div>
+        <div style="flex:1;font-family:var(--font-display);font-weight:700;color:#92400E;font-size:13.5px;">${esfriandoNutri.length} ${esfriandoNutri.length === 1 ? 'hospital seu está esfriando' : 'hospitais seus estão esfriando'}, sem visita há mais de 30 dias</div>
+        ${_perfBtnRecolher('esfriando', '#92400E')}
       </div>
       <div style="font-size:11.5px;color:#7C4A0F;margin-bottom:9px;line-height:1.4;">Você já cobre esses locais, mas faz tempo que não passa. Uma visita agora costuma reativar a compra.</div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;">
@@ -28043,7 +28095,10 @@ function _perfRender() {
           </span>`;
         }).join('')}
       </div>
-    </div>` : '';
+    </div>`, {
+    resumo: `<strong>${esfriandoNutri.length}</strong> ${esfriandoNutri.length === 1 ? 'hospital esfriando' : 'hospitais esfriando'}, sem visita há mais de 30 dias`,
+    icone: 'ac_unit', bg: '#FFF8EE', borda: 'rgba(245,158,11,0.35)', cor: '#92400E', corIcone: '#B45309',
+  }) : '';
 
   container.innerHTML = `
     ${_perfBarraHtml()}
