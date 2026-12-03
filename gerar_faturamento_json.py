@@ -590,17 +590,24 @@ def gerar_clientes_lista(df_vendas: pd.DataFrame) -> list:
         s = str(v).strip()
         return '' if s.lower() == 'nan' else s
 
+    # 9.32.490: data exata da primeira e da última nota fiscal de cada cliente
+    datas = df_vendas.groupby('CNPJ/CPF')['Data de Emissão (completa)'].agg(['min', 'max'])
+    _d = lambda v: v.strftime('%Y-%m-%d') if pd.notna(v) else None
+
     out = []
     for _, r in df.iterrows():
         cnpj = _safe(r['CNPJ/CPF'])
         if not cnpj:
             continue  # pula linhas sem CNPJ
+        dt = datas.loc[r['CNPJ/CPF']] if r['CNPJ/CPF'] in datas.index else None
         out.append({
             'cnpj': cnpj,
             'nome_fantasia': _safe(r['Cliente (Nome Fantasia)']),
             'razao_social': _safe(r.get('Cliente (Razão Social)') if tem_razao else r['Cliente (Nome Fantasia)']),
             'cidade': _safe(r['Cidade']),
             'estado': _safe(r['Estado']),
+            'primeira_compra': _d(dt['min']) if dt is not None else None,
+            'ultima_compra': _d(dt['max']) if dt is not None else None,
         })
     return out
 
@@ -679,7 +686,9 @@ def gerar_cliente_empresa_mes(df_vendas: pd.DataFrame) -> list:
     ]
 
 
-def gerar_cliente_produto_mes(df_vendas: pd.DataFrame, top_produtos_por_cliente: int = 30) -> list:
+def gerar_cliente_produto_mes(df_vendas: pd.DataFrame, top_produtos_por_cliente: int = 300) -> list:
+    # 9.32.490: era top 30 por cliente. Produto de menor giro (ex.: Nutren Cream na LBGS)
+    # sumia da Performance. 300 cobre praticamente todo o mix de cada cliente.
     """⭐ Sprint 9.32.31: cliente × produto × mês.
 
     Limita a top 30 produtos por cliente (overall) pra evitar JSON gigante,
@@ -1758,7 +1767,7 @@ def main():
     print(f"   ✓ cliente_vendedor_mes: {len(dados['cliente_vendedor_mes'])} linhas (cliente × vendedor × mês)")
     print(f"   ✓ cliente_marca_mes: {len(dados['cliente_marca_mes'])} linhas (cliente × marca × mês)")
     print(f"   ✓ cliente_empresa_mes: {len(dados['cliente_empresa_mes'])} linhas (cliente × empresa × mês)")
-    print(f"   ✓ cliente_produto_mes: {len(dados['cliente_produto_mes'])} linhas (cliente × top 30 produtos × mês)")
+    print(f"   ✓ cliente_produto_mes: {len(dados['cliente_produto_mes'])} linhas (cliente × produtos × mês)")
     print(f"   ✓ produtos_por_cliente: {len(dados['produtos_por_cliente'])} hospitais c/ lista de produtos")
     print(f"   ✓ marcas: {len(dados['marcas'])} marcas")
     print(f"   ✓ marca_mes: {len(dados['marca_mes'])} linhas (marca × mês)")

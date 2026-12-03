@@ -150,6 +150,8 @@ FATIA_CAMPOS = {
     'devolucoes_clientes_top': 'CNPJ/CPF', 'cliente_devolucao_mes': 'CNPJ/CPF',
     'produtos_por_cliente': 'CNPJ/CPF', 'cliente_produto_mes': 'CNPJ/CPF',
     'clientes_mes': 'CNPJ/CPF',
+    # 9.32.490: filtro por marca na Performance
+    'cliente_marca_mes': 'CNPJ/CPF', 'cliente_devolucao_marca_mes': 'CNPJ/CPF',
 }
 
 

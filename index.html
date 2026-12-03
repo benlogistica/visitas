@@ -8418,7 +8418,7 @@ mark.search-hl {
 const CONFIG = {
   SUPABASE_URL: 'https://qrlnbtxscjrmnpfjbtvv.supabase.co',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFybG5idHhzY2pybW5wZmpidHZ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1NjM5MTksImV4cCI6MjA5MjEzOTkxOX0.1NWzT79-2agX9WO8qkJAk9dnpvmyaKLD9zRjKOBaDUE',
-  APP_VERSION: '1.0.0-alpha.sprint9.32.489-nova-categoria',
+  APP_VERSION: '1.0.0-alpha.sprint9.32.490-pacote-paula',
   APP_NAME: 'B&N Logística',
   GPS_RADIUS_METERS: 500,
   MARGIN_TIME_MINUTES: 90,
@@ -9067,7 +9067,36 @@ async function bloqueioSimulacao(acaoDescricao = 'realizar esta ação') {
 
 // Flash messages (entre navegações)
 function setFlash(type, message) {
+  // 9.32.490: logado, o aviso aparece na hora (no rodapé da tela). Antes ficava guardado
+  // e só era mostrado na tela de login, então dentro do sistema ninguém via
+  // "Item salvo", "Preço inválido" etc.
+  let logado = false;
+  try { logado = !!(typeof getCurrentUserReal === 'function' && getCurrentUserReal()); } catch (e) {}
+  if (logado && document.body) { _toastAviso(type, message); return; }
   sessionStorage.setItem(AUTH_FLASH, JSON.stringify({ type, message }));
+}
+function _toastAviso(type, message) {
+  let box = document.getElementById('toastAvisos');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'toastAvisos';
+    box.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:100000;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;width:min(92vw,460px);';
+    document.body.appendChild(box);
+  }
+  const cores = {
+    success: ['#ECFDF3', '#166534', 'check_circle'], error: ['#FEF2F2', '#B91C1C', 'error'], danger: ['#FEF2F2', '#B91C1C', 'error'],
+    warning: ['#FFFBEB', '#92400E', 'warning'], info: ['#EEF2FF', '#1E3A8A', 'info'],
+  };
+  const [bg, cor, ic] = cores[type] || cores.info;
+  const el = document.createElement('div');
+  el.style.cssText = `pointer-events:auto;cursor:pointer;background:${bg};color:${cor};border:1px solid rgba(10,31,92,0.12);border-radius:12px;padding:10px 14px;font-size:13px;font-weight:600;box-shadow:0 10px 28px rgba(10,31,92,0.18);display:flex;gap:8px;align-items:flex-start;width:100%;opacity:0;transform:translateY(8px);transition:opacity 180ms,transform 180ms;`;
+  el.innerHTML = `<span class="material-symbols-rounded" style="font-size:18px;flex-shrink:0;">${ic}</span><span style="flex:1;line-height:1.35;"></span>`;
+  el.lastElementChild.textContent = String(message == null ? '' : message);
+  el.onclick = () => el.remove();
+  box.appendChild(el);
+  while (box.children.length > 3) box.firstElementChild.remove();
+  requestAnimationFrame(() => { el.style.opacity = '1'; el.style.transform = 'none'; });
+  setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, (type === 'error' || type === 'danger') ? 6500 : 4200);
 }
 function popFlash() {
   const raw = sessionStorage.getItem(AUTH_FLASH);
@@ -11143,7 +11172,7 @@ function logout() {
   sessionStorage.removeItem(AUTH_FLASH);
   clearSession();
   // 9.32.468: o faturamento em memória é de quem estava logado — não passa para o próximo
-  try { FAT_DATA = null; _fatDataPromise = null; } catch (e) {}
+  try { FAT_DATA = null; _fatDataPromise = null; FAT_DATA_TOTAL = null; _fatTotalPromise = null; } catch (e) {}
   pararPollingNotificacoes();
   window.location.hash = '#/login';
 }
@@ -11237,7 +11266,7 @@ function requireAuth() {
   // uma tela vazia e confusa.
   if (user.perfil === 'atendente') {
     const h = window.location.hash || '';
-    if (!h.startsWith('#/funil') && !h.startsWith('#/logout') && !h.startsWith('#/login')) {
+    if (!h.startsWith('#/funil') && !h.startsWith('#/portfolio') && !h.startsWith('#/logout') && !h.startsWith('#/login')) {
       window.location.hash = '#/funil';
       return null;
     }
@@ -13285,7 +13314,8 @@ async function listarObjetivos() {
     .eq('ativo', true)
     .order('ordem');
   if (error) return [];
-  return data || [];
+  // 9.32.490: pedido da Paula, objetivos sempre em ordem alfabética
+  return (data || []).sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR', { sensitivity: 'base' }));
 }
 
 // Lista só objetivos pendentes de aprovação (pra fila do admin)
@@ -13419,7 +13449,7 @@ async function listarObjetivosPorFiltro(filtro) {
     : q.order('id', { ascending: false });
   const { data, error } = await q;
   if (error) { console.warn('[obj listar]', error.message); return []; }
-  const lista = data || [];
+  const lista = (data || []).sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR', { sensitivity: 'base' }));   // 9.32.490
 
   // Join manual com usuarios pra pegar nome de quem sugeriu
   const userIds = [...new Set(lista.map(o => o.sugerido_por).filter(Boolean))];
@@ -13914,6 +13944,7 @@ function sidebarActiveFromHash(hash) {
   if (hash.startsWith('#/admin/objetivos')) return 'objectives';
   if (hash.startsWith('#/admin/itens-padronizados')) return 'standardized';
   if (hash.startsWith('#/admin/bombas')) return 'bombas';
+  if (hash.startsWith('#/portfolio')) return 'portfolio';   // 9.32.490
   if (hash.startsWith('#/admin/faturamento')) return 'faturamento';
   if (hash.startsWith('#/admin/clientes-mes')) return 'faturamento';
   if (hash.startsWith('#/admin/funil')) return 'funil';
@@ -13944,6 +13975,7 @@ function desktopSidebar(activeId, itemsCustom = null) {
     { id: 'objectives',   href: '#/admin/objetivos',      icon: 'flag',            label: 'Objetivos' },
     { id: 'standardized', href: '#/admin/itens-padronizados', icon: 'inventory_2', label: 'Itens padronizados' },
     { id: 'bombas',       href: '#/admin/bombas',         icon: 'medical_services', label: 'Bombas de infusão' },
+    { id: 'portfolio',    href: '#/portfolio',            icon: 'menu_book',       label: 'Portfólio de produtos' },
     { id: 'faturamento',  href: '#/admin/faturamento',    icon: 'paid',            label: 'Faturamento' },
     { id: 'roi_equipe',   href: '#/admin/roi-equipe',     icon: 'insights',        label: 'ROI da Equipe' },
     { id: 'itinerario',   href: '#/admin/itinerario',     icon: 'explore',         label: 'Itinerário' },
@@ -14101,6 +14133,7 @@ function sidebarActiveFromHashNutri(hash) {
   if (hash.startsWith('#/nutri/profissionais')) return 'professions';
   if (hash.startsWith('#/nutri/itens-padronizados')) return 'standardized';
   if (hash.startsWith('#/nutri/bombas')) return 'bombas';
+  if (hash.startsWith('#/portfolio')) return 'portfolio';   // 9.32.490
   if (hash.startsWith('#/nutri/indicadores')) return 'indicators';
   if (hash.startsWith('#/nutri/performance')) return 'performance';
   return '';
@@ -14118,6 +14151,7 @@ function desktopSidebarNutri(activeId) {
     { id: 'professions',  href: '#/nutri/profissionais',      icon: 'stethoscope',      label: 'Profissionais' },
     { id: 'standardized', href: '#/nutri/itens-padronizados', icon: 'inventory_2',      label: 'Itens padronizados' },
     { id: 'bombas',       href: '#/nutri/bombas',             icon: 'medical_services', label: 'Bombas de infusão' },
+    { id: 'portfolio',    href: '#/portfolio',                icon: 'menu_book',        label: 'Portfólio de produtos' },
     { id: 'indicators',   href: '#/nutri/indicadores',        icon: 'bar_chart',        label: 'Indicadores' },
     { id: 'performance',  href: '#/nutri/performance',        icon: 'insights',         label: 'Performance' },
   ];
@@ -23419,6 +23453,8 @@ const routes = {
   '#/nutri/bombas':         { title: 'Bombas de infusão', icon: 'medical_services', render: renderNutriBombas },   // Sprint 9.32.481
   // Sprint 9.26 Fase 4: Performance só tem versão desktop. No mobile, redireciona pra indicadores.
   '#/nutri/performance':    { title: 'Performance',   icon: 'insights',       render: renderNutriPerformanceFallback },
+  // 9.32.490: Portfólio de produtos (todos os perfis; desktop e celular na mesma função)
+  '#/portfolio':            { title: 'Portfólio de produtos', icon: 'menu_book', render: renderPortfolio },
 };
 
 // Sprint 9.13: decide renderer apropriado (mobile ou desktop) pra cada rota
@@ -27103,10 +27139,60 @@ function _perfNormalizaCnpj(v) {
 }
 
 // Calcula o ROI do nutri. Retorna objeto agregado.
+// 9.32.490 (pedido da Paula): filtro por marca. "grupo:LM FARMA" junta as linhas da
+// mesma marca (ex.: LM FARMA e LM FARMA - ESTOQUE PADRÃO).
+function _perfFamiliaMarca(m) { return String(m || '').split(' - ')[0].trim().toUpperCase(); }
+function _perfMarcaBate(sel) {
+  if (!sel) return () => true;
+  if (String(sel).startsWith('grupo:')) { const f = String(sel).slice(6); return (m) => _perfFamiliaMarca(m) === f; }
+  return (m) => String(m || '').trim() === sel;
+}
+function _perfMarcaRotulo(sel) {
+  if (!sel) return '';
+  return String(sel).startsWith('grupo:') ? String(sel).slice(6) + ' (todas as linhas)' : String(sel);
+}
+function _perfListaMarcas(FD) {
+  let nomes = [];
+  if ((FD.marcas || []).length) {
+    nomes = FD.marcas.slice().sort((a, b) => (b.faturamento || 0) - (a.faturamento || 0)).map(m => m.Marca);
+  } else {
+    const t = {};
+    [...(FD.cliente_marca_mes || []), ...(FD.cliente_produto_mes || [])].forEach(x => {
+      if (x.Marca) t[x.Marca] = (t[x.Marca] || 0) + (x.faturamento || 0);
+    });
+    nomes = Object.keys(t).sort((a, b) => t[b] - t[a]);
+  }
+  nomes = nomes.filter(n => n && n !== 'N/D');
+  const fam = {};
+  nomes.forEach(n => { const f = _perfFamiliaMarca(n); (fam[f] = fam[f] || []).push(n); });
+  const out = [];
+  const feitos = new Set();
+  nomes.forEach(n => {
+    const f = _perfFamiliaMarca(n);
+    if (fam[f].length > 1 && !feitos.has(f)) { feitos.add(f); out.push({ v: 'grupo:' + f, t: f + ' (todas as linhas)' }); }
+    out.push({ v: n, t: fam[f].length > 1 ? '   ' + n : n });
+  });
+  return out;
+}
+function _perfVisLbl(r) {
+  return r.naoVisitada ? 'não visitada' : `${r.visitas} ${r.visitas === 1 ? 'visita' : 'visitas'}`;
+}
+
 async function _perfCalcular({ userId, periodo }) {
   if (!FAT_DATA) {
     try { await _fatCarregarDados(); }
     catch (e) { return { erro: 'Faturamento indisponível: ' + (e?.message || e) }; }
+  }
+
+  // 9.32.490 (pedido da Paula): "Minhas visitas" ou "Todas as empresas", e filtro por marca.
+  // O assessor passou a ver o faturamento de todas as empresas (decisão da gerência em 03/12/2026).
+  const _escopo = window._perfEscopo === 'todas' ? 'todas' : 'visitas';
+  const _marcaG = window._perfMarcaGlobal || '';
+  const _bateMarca = _perfMarcaBate(_marcaG);
+  let _FD = FAT_DATA;
+  if (FAT_DATA && FAT_DATA._parcial && (_escopo === 'todas' || (_marcaG && !(FAT_DATA.cliente_marca_mes || []).length))) {
+    try { _FD = await _fatCarregarCompleto(); }
+    catch (e) { return { erro: 'Não consegui abrir o faturamento de todas as empresas: ' + (e?.message || e) }; }
   }
 
   // 1) Pega visitas do nutri (todas realizadas, não canceladas)
@@ -27193,28 +27279,28 @@ async function _perfCalcular({ userId, periodo }) {
 
   // 3) Indexa clientes_top por CNPJ normalizado (top 50 — tem metadados extras como primeira_compra)
   const clientesPorCnpj = {};
-  (FAT_DATA.clientes_top || []).forEach(c => {
+  (_FD.clientes_top || []).forEach(c => {
     const cnpjNorm = _perfNormalizaCnpj(c['CNPJ/CPF']);
     if (cnpjNorm) clientesPorCnpj[cnpjNorm] = c;
   });
 
   // ⭐ Sprint 9.32.39: indexa clientes_lista (TODOS os clientes) pra matching mesmo fora do top 50
   const clientesListaPorCnpj = {};
-  (FAT_DATA.clientes_lista || []).forEach(c => {
+  (_FD.clientes_lista || []).forEach(c => {
     const cnpjNorm = _perfNormalizaCnpj(c.cnpj);
     if (cnpjNorm) clientesListaPorCnpj[cnpjNorm] = c;
   });
 
   // Indexa devoluções (top 30) — fallback caso cliente_devolucao_mes não tenha
   const devolucoesPorCnpj = {};
-  (FAT_DATA.devolucoes_clientes_top || []).forEach(d => {
+  (_FD.devolucoes_clientes_top || []).forEach(d => {
     const cnpjNorm = _perfNormalizaCnpj(d['CNPJ/CPF']);
     if (cnpjNorm) devolucoesPorCnpj[cnpjNorm] = d;
   });
 
   // ⭐ Sprint 9.32.39: cliente_devolucao_mes (TODOS os clientes que têm devolução, por mês)
   const clienteDevMesPorCnpj = {};
-  (FAT_DATA.cliente_devolucao_mes || []).forEach(d => {
+  (_FD.cliente_devolucao_mes || []).forEach(d => {
     const cnpjNorm = _perfNormalizaCnpj(d['CNPJ/CPF']);
     if (!cnpjNorm) return;
     if (!clienteDevMesPorCnpj[cnpjNorm]) clienteDevMesPorCnpj[cnpjNorm] = [];
@@ -27223,14 +27309,14 @@ async function _perfCalcular({ userId, periodo }) {
 
   // produtos_por_cliente (top 50) — fallback
   const produtosPorCnpj = {};
-  (FAT_DATA.produtos_por_cliente || []).forEach(p => {
+  (_FD.produtos_por_cliente || []).forEach(p => {
     const cnpjNorm = _perfNormalizaCnpj(p['CNPJ/CPF']);
     if (cnpjNorm) produtosPorCnpj[cnpjNorm] = p;
   });
 
   // ⭐ Sprint 9.32.39: cliente_produto_mes (TODOS os clientes × top 30 produtos × mês) — fonte universal
   const clienteProdutoMesPorCnpj = {};
-  (FAT_DATA.cliente_produto_mes || []).forEach(p => {
+  (_FD.cliente_produto_mes || []).forEach(p => {
     const cnpjNorm = _perfNormalizaCnpj(p['CNPJ/CPF']);
     if (!cnpjNorm) return;
     if (!clienteProdutoMesPorCnpj[cnpjNorm]) clienteProdutoMesPorCnpj[cnpjNorm] = [];
@@ -27240,12 +27326,33 @@ async function _perfCalcular({ userId, periodo }) {
   // Sprint 9.32.23: indexa clientes_mes (cliente × mês) — permite filtro real por período
   // Sprint 9.32.31: clientes_mes agora tem TODOS os clientes (não só top 50)
   const clientesMesPorCnpj = {};
-  (FAT_DATA.clientes_mes || []).forEach(cm => {
+  (_FD.clientes_mes || []).forEach(cm => {
     const cnpjNorm = _perfNormalizaCnpj(cm['CNPJ/CPF']);
     if (!cnpjNorm) return;
     if (!clientesMesPorCnpj[cnpjNorm]) clientesMesPorCnpj[cnpjNorm] = [];
     clientesMesPorCnpj[cnpjNorm].push(cm);
   });
+
+  // 9.32.490: filtro por marca. Compras só da marca escolhida, por cliente e mês.
+  const marcaMesPorCnpj = {};
+  const marcaDevMesPorCnpj = {};
+  if (_marcaG) {
+    const _agrupa = (lista, destino, campoValor, campoQtd) => {
+      const tmp = {};
+      (lista || []).forEach(x => {
+        if (!_bateMarca(x.Marca)) return;
+        const cn = _perfNormalizaCnpj(x['CNPJ/CPF']);
+        if (!cn) return;
+        const k = cn + '|' + x.ano_mes;   // linhas da mesma marca no mesmo mês viram uma
+        if (!tmp[k]) tmp[k] = { cn, 'CNPJ/CPF': x['CNPJ/CPF'], ano_mes: x.ano_mes, [campoValor]: 0, [campoQtd]: 0 };
+        tmp[k][campoValor] += x[campoValor] || 0;
+        tmp[k][campoQtd] += x[campoQtd] || 0;
+      });
+      Object.values(tmp).forEach(x => { (destino[x.cn] = destino[x.cn] || []).push(x); });
+    };
+    _agrupa(_FD.cliente_marca_mes, marcaMesPorCnpj, 'faturamento', 'qtd_notas');
+    _agrupa(_FD.cliente_devolucao_marca_mes, marcaDevMesPorCnpj, 'valor_devolucao', 'qtd');
+  }
 
   // 4) Agrupa visitas por instituição
   const porInst = {};
@@ -27291,13 +27398,46 @@ async function _perfCalcular({ userId, periodo }) {
     return set;
   })();
 
+  // 9.32.490: "Todas as empresas". Entram também as empresas (CNPJ) que compraram no
+  // período e que você não visitou. Pessoa física entra só no total geral.
+  const _fonteFat = _marcaG ? marcaMesPorCnpj : clientesMesPorCnpj;
+  const _fonteDev = _marcaG ? marcaDevMesPorCnpj : clienteDevMesPorCnpj;
+  const _noPer = (arr) => mesesNoFiltro ? (arr || []).filter(x => mesesNoFiltro.has(x.ano_mes)) : (arr || []);
+  let fatTotalGeral = 0, notasTotalGeral = 0, devTotalGeral = 0, qtdDevTotalGeral = 0;
+  let fatPF = 0, clientesPF = 0, empresasCompradoras = 0;
+  if (_escopo === 'todas') {
+    const jaTem = new Set(Object.values(porInst).map(p => p.cnpjNorm).filter(Boolean));
+    Object.entries(_fonteFat).forEach(([cn, arr]) => {
+      const per = _noPer(arr);
+      const fat = per.reduce((s, x) => s + (x.faturamento || 0), 0);
+      if (fat <= 0) return;
+      fatTotalGeral += fat;
+      notasTotalGeral += per.reduce((s, x) => s + (x.qtd_notas || 0), 0);
+      if (cn.length !== 14) { fatPF += fat; clientesPF++; return; }
+      empresasCompradoras++;
+      if (jaTem.has(cn)) return;
+      const cl = clientesListaPorCnpj[cn] || {};
+      porInst['cnpj:' + cn] = {
+        inst_id: 'cnpj:' + cn, naoVisitada: true,
+        nome: cl.nome_fantasia || cl.razao_social || cl.cnpj || cn,
+        cidade: cl.cidade || '', estado: cl.estado || '', cnpj: cl.cnpj || cn, cnpjNorm: cn,
+        visitas: 0, tentativas: 0, ultima_visita: null,
+        faturamento: 0, qtd_notas: 0, primeira_compra: null, ultima_compra: null, temMatch: false,
+      };
+    });
+    Object.values(_fonteDev).forEach(arr => _noPer(arr).forEach(d => {
+      devTotalGeral += d.valor_devolucao || 0;
+      qtdDevTotalGeral += d.qtd || 0;
+    }));
+  }
+
   // 5) ⭐ Sprint 9.32.39: cruza usando clientes_lista (TODOS) em vez de só clientes_top (top 50).
   //    Hospital Ana Costa e qualquer outro fora do top 50 agora aparecem corretamente.
   const rows = Object.values(porInst).map(p => {
     const cliTop   = p.cnpjNorm ? clientesPorCnpj[p.cnpjNorm] : null;
     const cliLista = p.cnpjNorm ? clientesListaPorCnpj[p.cnpjNorm] : null;
 
-    if (cliTop || cliLista) {
+    if (cliTop || cliLista || p.naoVisitada) {
       p.temMatch = true;
       p.clienteFantasia = (cliTop && cliTop['Cliente (Nome Fantasia)'])
         || (cliLista && (cliLista.nome_fantasia || cliLista.razao_social))
@@ -27305,7 +27445,7 @@ async function _perfCalcular({ userId, periodo }) {
 
       // Sprint 9.32.23: faturamento e qtd_notas vêm de clientes_mes filtrado pelo período
       // Sprint 9.32.31: clientes_mes agora tem TODOS os clientes (não só top 50)
-      const clientesMesArr = clientesMesPorCnpj[p.cnpjNorm] || [];
+      const clientesMesArr = _fonteFat[p.cnpjNorm] || [];   // 9.32.490: com marca, só as compras dela
       const arrFiltrado = mesesNoFiltro
         ? clientesMesArr.filter(cm => mesesNoFiltro.has(cm.ano_mes))
         : clientesMesArr;
@@ -27314,8 +27454,12 @@ async function _perfCalcular({ userId, periodo }) {
       p.qtd_notas = arrFiltrado.reduce((s, cm) => s + (cm.qtd_notas || 0), 0);
       p.meses_com_compra_no_filtro = arrFiltrado.length;
 
-      // primeira/última compra: do clientes_top se tiver; senão deriva de clientes_mes
-      if (cliTop) {
+      // 9.32.490: data exata da primeira e da última nota (clientes_lista), quando o arquivo já traz
+      if (cliLista && cliLista.ultima_compra) {
+        p.primeira_compra = cliLista.primeira_compra || null;
+        p.ultima_compra = cliLista.ultima_compra;
+        p.ultima_compra_exata = true;
+      } else if (cliTop) {
         p.primeira_compra = cliTop.primeira_compra;
         p.ultima_compra = cliTop.ultima_compra;
       } else if (clientesMesArr.length > 0) {
@@ -27325,7 +27469,8 @@ async function _perfCalcular({ userId, periodo }) {
       }
 
       // Fallback: se clientes_mes não tem dados mas clientes_top tem (período fora do registrado), usa agregado top
-      if (p.faturamento === 0 && clientesMesArr.length === 0 && cliTop) {
+      if (_marcaG && clientesMesArr.length) p.ultimo_mes_marca = clientesMesArr.map(x => x.ano_mes).sort().pop();
+      if (p.faturamento === 0 && clientesMesArr.length === 0 && cliTop && !_marcaG) {
         p.faturamento = cliTop.faturamento || 0;
         p.qtd_notas = cliTop.qtd_notas || 0;
       }
@@ -27337,14 +27482,14 @@ async function _perfCalcular({ userId, periodo }) {
 
     // Devoluções: prefere cliente_devolucao_mes (TODOS os clientes), com filtro de período
     if (p.cnpjNorm) {
-      const devMesArr = clienteDevMesPorCnpj[p.cnpjNorm] || [];
+      const devMesArr = _fonteDev[p.cnpjNorm] || [];   // 9.32.490
       const devFiltrado = mesesNoFiltro
         ? devMesArr.filter(d => mesesNoFiltro.has(d.ano_mes))
         : devMesArr;
       if (devFiltrado.length > 0) {
         p.valor_devolucao = devFiltrado.reduce((s, d) => s + (d.valor_devolucao || 0), 0);
         p.qtd_devolucoes = devFiltrado.reduce((s, d) => s + (d.qtd || 0), 0);
-      } else if (devolucoesPorCnpj[p.cnpjNorm] && !mesesNoFiltro) {
+      } else if (devolucoesPorCnpj[p.cnpjNorm] && !mesesNoFiltro && !_marcaG) {
         // Fallback agregado pra "Tudo" (sem filtro de período)
         const dev = devolucoesPorCnpj[p.cnpjNorm];
         p.valor_devolucao = dev.valor_devolucao || 0;
@@ -27385,6 +27530,7 @@ async function _perfCalcular({ userId, periodo }) {
     } else {
       p.produtos = [];
     }
+    if (_marcaG) p.produtos = (p.produtos || []).filter(pr => _bateMarca(pr.marca));   // 9.32.490
     return p;
   });
 
@@ -27396,25 +27542,29 @@ async function _perfCalcular({ userId, periodo }) {
   });
 
   // Ordena por faturamento desc (depois visitas); contas de outro responsável vão para o fim
-  rows.sort((a, b) => ((a.contaDe ? 1 : 0) - (b.contaDe ? 1 : 0)) || (b.faturamento - a.faturamento) || (b.visitas - a.visitas));
+  if (_escopo === 'todas') rows.sort((a, b) => (b.faturamento - a.faturamento) || (b.visitas - a.visitas));   // 9.32.490
+  else rows.sort((a, b) => ((a.contaDe ? 1 : 0) - (b.contaDe ? 1 : 0)) || (b.faturamento - a.faturamento) || (b.visitas - a.visitas));
 
   // 6) KPIs
-  const totInst = rows.length;
+  const totInst = rows.filter(r => !r.naoVisitada).length;
   const _minhas = rows.filter(r => !r.contaDe);   // 9.32.487
-  const instComVendas = _minhas.filter(r => r.temMatch).length;
+  const _visitadas = _minhas.filter(r => !r.naoVisitada);   // 9.32.490
+  const instComVendas = _visitadas.filter(r => r.temMatch && (!_marcaG || r.faturamento > 0)).length;
   // Sprint 9.32.395: KPI conta só visitas REALIZADAS — tentativa não é visita feita.
   const totVisitas = rows.reduce((s, r) => s + r.visitas, 0);
   const totTentativas = rows.reduce((s, r) => s + (r.tentativas || 0), 0);
-  const totFaturamento = _minhas.reduce((s, r) => s + r.faturamento, 0);
-  const totQtdNotas = _minhas.reduce((s, r) => s + (r.qtd_notas || 0), 0);
-  const totDevolucao = _minhas.reduce((s, r) => s + (r.valor_devolucao || 0), 0);
-  const totQtdDevolucoes = _minhas.reduce((s, r) => s + (r.qtd_devolucoes || 0), 0);
-  const instSemMatch = rows.filter(r => !r.temMatch).length;
+  const fatVisitadas = _visitadas.reduce((s, r) => s + r.faturamento, 0);
+  const _todas = _escopo === 'todas';
+  const totFaturamento = _todas ? fatTotalGeral : fatVisitadas;
+  const totQtdNotas = _todas ? notasTotalGeral : _visitadas.reduce((s, r) => s + (r.qtd_notas || 0), 0);
+  const totDevolucao = _todas ? devTotalGeral : _visitadas.reduce((s, r) => s + (r.valor_devolucao || 0), 0);
+  const totQtdDevolucoes = _todas ? qtdDevTotalGeral : _visitadas.reduce((s, r) => s + (r.qtd_devolucoes || 0), 0);
+  const instSemMatch = rows.filter(r => !r.temMatch && !r.naoVisitada).length;
 
   // Sprint 9.32.23: faturamento médio mensal AGREGADO segue a lógica do filtro
   // - Este mês: divide pelo dia atual do mês (R$/dia)
   // - 3m/6m/12m: divide pela qtd de meses do filtro
-  // - Tudo: divide pela qtd total de meses únicos com vendas (FAT_DATA.mensal)
+  // - Tudo: divide pela qtd total de meses únicos com vendas (_FD.mensal)
   let divisor = 0;
   let unidadeDivisor = 'mês';
   if (periodo === 'mes') {
@@ -27427,14 +27577,14 @@ async function _perfCalcular({ userId, periodo }) {
   } else if (periodo === '12m') {
     divisor = 12;
   } else {
-    divisor = (FAT_DATA.mensal || []).length || 1;
+    divisor = (_FD.mensal || []).length || 1;
   }
   const fatMedioMensal = divisor > 0 ? totFaturamento / divisor : 0;
   const qtdNotasMediaMensal = divisor > 0 ? totQtdNotas / divisor : 0;
 
   // 7) Oportunidades: top 10 clientes_top (por fat) que o nutri NÃO visitou
   const cnpjsVisitados = new Set(rows.map(r => r.cnpjNorm).filter(Boolean));
-  const oportunidades = (FAT_DATA.clientes_top || [])
+  const oportunidades = (_FD.clientes_top || [])
     .filter(c => {
       const cn = _perfNormalizaCnpj(c['CNPJ/CPF']);
       return cn && !cnpjsVisitados.has(cn);
@@ -27456,6 +27606,15 @@ async function _perfCalcular({ userId, periodo }) {
     unidadeDivisor, // Sprint 9.32.22: 'mês' ou 'dia'
     rows,
     oportunidades,
+    // 9.32.490
+    escopo: _escopo,
+    marca: _marcaG,
+    fatVisitadas,
+    visitadasComCompra: _visitadas.filter(r => r.faturamento > 0).length,
+    empresasCompradoras,
+    fatPF,
+    clientesPF,
+    marcas: (window._perfMarcasCache = _perfListaMarcas(_FD)),
   };
 }
 
@@ -27619,18 +27778,101 @@ window._perfAbrirSheetMarca = function() {
   });
 };
 
+// 9.32.490 (pedido da Paula): "Minhas visitas" | "Todas as empresas" + filtro por marca
+try { window._perfEscopo = window._perfEscopo || localStorage.getItem('perfEscopo') || 'visitas'; } catch (e) { window._perfEscopo = window._perfEscopo || 'visitas'; }
+
+function _perfBarraHtml() {
+  const esc = window._perfEscopo === 'todas' ? 'todas' : 'visitas';
+  const marca = window._perfMarcaGlobal || '';
+  const opts = (window._perfMarcasCache || []).slice();
+  if (marca && !opts.some(o => o.v === marca)) opts.unshift({ v: marca, t: _perfMarcaRotulo(marca) });
+  const ea = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const btn = (v, ic, t) => {
+    const at = v === esc;
+    return `<button type="button" onclick="window._perfTrocarEscopo('${v}')" style="border:none;cursor:pointer;font-family:inherit;font-size:12.5px;font-weight:700;padding:7px 12px;border-radius:7px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;background:${at ? 'var(--brand-navy)' : 'transparent'};color:${at ? '#fff' : 'var(--neutral-600)'};"><span class="material-symbols-rounded" style="font-size:17px;">${ic}</span>${t}</button>`;
+  };
+  return `
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--neutral-0);border:1px solid var(--neutral-200);border-radius:12px;padding:9px 11px;margin-bottom:14px;">
+      <div style="display:inline-flex;background:var(--neutral-100);border-radius:9px;padding:3px;gap:3px;">
+        ${btn('visitas', 'person_pin_circle', 'Minhas visitas')}
+        ${btn('todas', 'domain', 'Todas as empresas')}
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:210px;">
+        <span class="material-symbols-rounded" style="font-size:18px;color:var(--neutral-500);">sell</span>
+        <select onchange="window._perfTrocarMarcaGlobal(this.value)" title="Filtrar por marca"
+                style="flex:1;min-width:0;height:34px;padding:0 8px;border-radius:8px;border:1px solid ${marca ? 'var(--brand-navy)' : 'var(--neutral-200)'};background:#fff;font-size:12.5px;font-family:inherit;color:var(--brand-navy);font-weight:600;cursor:pointer;">
+          <option value="">Todas as marcas</option>
+          ${opts.map(o => `<option value="${ea(o.v)}" ${o.v === marca ? 'selected' : ''}>${ea(o.t)}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    ${marca ? `<div style="font-size:12px;color:var(--brand-navy);background:#EEF6E6;border:1px solid rgba(139,198,63,0.35);border-radius:9px;padding:7px 12px;margin:-6px 0 14px;display:flex;gap:8px;align-items:center;"><span class="material-symbols-rounded" style="font-size:16px;color:#4D7C0F;">filter_alt</span><span>Mostrando só as compras de <b>${ea(_perfMarcaRotulo(marca))}</b>: faturamento, notas, devoluções e itens são da marca.</span></div>` : ''}`;
+}
+
+window._perfTrocarEscopo = function(e) {
+  window._perfEscopo = e === 'todas' ? 'todas' : 'visitas';
+  try { localStorage.setItem('perfEscopo', window._perfEscopo); } catch (er) {}
+  window._perfRecalcular();
+};
+window._perfTrocarMarcaGlobal = function(m) {
+  window._perfMarcaGlobal = m || '';
+  window._perfRecalcular();
+};
+window._perfRecalcular = async function() {
+  const user = getCurrentUser();
+  if (!user) return;
+  const tk = window._perfTk = (window._perfTk || 0) + 1;
+  window._perfState = null;
+  window._perfSelectedIdx = null;
+  window._perfTopN = 10;
+  window._perfMarcaFiltro = 'Todas';
+  window._perfBuscaProd = '';
+  _perfRender();
+  const state = await _perfCalcular({ userId: user.id, periodo: window._perfPeriodo || '6m' });
+  if (tk !== window._perfTk) return;   // o usuário já trocou de novo
+  window._perfState = state;
+  _perfRender();
+};
+
+function _perfKpisTodasHtml(st, desk) {
+  const pct = st.totFaturamento > 0 ? Math.round(100 * st.fatVisitadas / st.totFaturamento) : 0;
+  const card = (bg, borda, rot, valor, sub, corValor) => desk ? `
+      <div style="background:${bg};border:1px solid ${borda};border-radius:14px;padding:16px 18px;">
+        <div style="font-size:10.5px;color:var(--neutral-600);text-transform:uppercase;letter-spacing:0.5px;font-weight:600;margin-bottom:8px;">${rot}</div>
+        <span style="font-family:var(--font-display);font-weight:700;font-size:26px;color:${corValor || 'var(--brand-navy)'};line-height:1;">${valor}</span>
+        <div style="font-size:11px;color:var(--neutral-600);margin-top:6px;">${sub}</div>
+      </div>` : `
+      <div style="background:${bg};border:1px solid ${borda};border-radius:12px;padding:11px 12px;">
+        <div style="font-size:9.5px;color:var(--neutral-600);text-transform:uppercase;letter-spacing:0.4px;font-weight:600;margin-bottom:4px;">${rot}</div>
+        <span style="font-family:var(--font-display);font-weight:700;font-size:19px;color:${corValor || 'var(--brand-navy)'};line-height:1;">${valor}</span>
+        <div style="font-size:10px;color:var(--neutral-600);margin-top:4px;">${sub}</div>
+      </div>`;
+  const temDev = st.totDevolucao > 0;
+  const cTotal = card('linear-gradient(135deg,#F0F5F0 0%,#E8F2E8 100%)', 'rgba(139,198,63,0.3)', 'Faturamento total geral', _perfFmtMoeda(st.totFaturamento),
+    `${st.totQtdNotas.toLocaleString('pt-BR')} notas${st.fatPF > 0 ? ` · ${_perfFmtMoeda(st.fatPF)} pessoa física` : ''}`);
+  const cVis = card('linear-gradient(135deg,#E8F0FD 0%,#DDE7F9 100%)', 'rgba(29,78,216,0.3)', 'Das empresas que você visita', _perfFmtMoeda(st.fatVisitadas),
+    `${pct}% do total · ${st.visitadasComCompra} de ${st.totInst} com compra`);
+  const cEmp = card('var(--neutral-0)', 'var(--neutral-200)', 'Empresas que compraram', st.empresasCompradoras.toLocaleString('pt-BR'), 'clientes com CNPJ no período');
+  const cMed = card('var(--neutral-0)', 'var(--neutral-200)', `Fat. médio ${st.unidadeDivisor === 'dia' ? 'diário' : 'mensal'}`, _perfFmtMoeda(st.fatMedioMensal), `total geral por ${st.unidadeDivisor}`);
+  const cDev = card(temDev ? 'linear-gradient(135deg,#FEF2F2 0%,#FEE2E2 100%)' : 'var(--neutral-0)', temDev ? 'rgba(239,68,68,0.3)' : 'var(--neutral-200)', 'Devoluções', _perfFmtMoeda(st.totDevolucao),
+    `${st.totQtdDevolucoes} ${st.totQtdDevolucoes === 1 ? 'nota' : 'notas'} de devolução`, temDev ? '#B91C1C' : null);
+  return desk
+    ? `<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:20px;">${cTotal}${cVis}${cEmp}${cMed}${cDev}</div>`
+    : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;">${cTotal}${cVis}${cEmp}${cDev}</div>`;
+}
+
 function _perfRender() {
   const container = document.getElementById('perfContent');
   if (!container) return;
 
   const state = window._perfState;
   if (!state) {
-    container.innerHTML = `<div style="padding:40px;text-align:center;color:var(--neutral-500);"><div class="splash__spinner" style="margin:0 auto 10px;"></div>Calculando performance...</div>`;
+    container.innerHTML = _perfBarraHtml() + `<div style="padding:40px;text-align:center;color:var(--neutral-500);"><div class="splash__spinner" style="margin:0 auto 10px;"></div>${window._perfEscopo === 'todas' ? 'Carregando o faturamento de todas as empresas...' : 'Calculando performance...'}</div>`;
     return;
   }
 
   if (state.erro) {
-    container.innerHTML = `<div style="padding:40px;text-align:center;color:var(--status-danger,#D33);font-size:13.5px;background:var(--neutral-0);border:1px solid var(--neutral-200);border-radius:14px;">⚠ ${state.erro}</div>`;
+    container.innerHTML = _perfBarraHtml() + `<div style="padding:40px;text-align:center;color:var(--status-danger,#D33);font-size:13.5px;background:var(--neutral-0);border:1px solid var(--neutral-200);border-radius:14px;">⚠ ${state.erro}</div>`;
     return;
   }
 
@@ -27652,7 +27894,7 @@ function _perfRender() {
   // KPIs (Sprint 9.32.21: removidos "Faturamento das visitadas" e "ROI por visita";
   // adicionados "Faturamento total + qtd notas", "Faturamento médio mensal" e "Devoluções")
   // Sprint 9.32.24: layout responsivo — 5 cards desktop, 2 cards mobile (Faturamento + Médio prioritários)
-  const kpisHtml = isDeskPerf ? `
+  const kpisHtml = state.escopo === 'todas' ? _perfKpisTodasHtml(state, isDeskPerf) : isDeskPerf ? `
     <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:20px;">
       <div style="background:var(--neutral-0);border:1px solid var(--neutral-200);border-radius:14px;padding:16px 18px;">
         <div style="font-size:10.5px;color:var(--neutral-500);text-transform:uppercase;letter-spacing:0.5px;font-weight:600;margin-bottom:8px;">Instituições visitadas</div>
@@ -27719,8 +27961,8 @@ function _perfRender() {
     conteudoHtml = `
       <div style="padding:60px 20px;text-align:center;color:var(--neutral-500);background:var(--neutral-0);border:1px solid var(--neutral-200);border-radius:14px;">
         <span class="material-symbols-rounded" style="font-size:44px;color:var(--neutral-300);">explore_off</span>
-        <div style="margin-top:10px;font-family:var(--font-display);font-weight:700;color:var(--brand-navy);">Nenhuma visita no período</div>
-        <div style="font-size:12.5px;margin-top:4px;">Comece fazendo check-ins, sua performance vai começar a aparecer aqui.</div>
+        <div style="margin-top:10px;font-family:var(--font-display);font-weight:700;color:var(--brand-navy);">${state.escopo === 'todas' ? (state.marca ? 'Nenhuma compra desta marca no período' : 'Nenhuma empresa comprou no período') : 'Nenhuma visita no período'}</div>
+        <div style="font-size:12.5px;margin-top:4px;">${state.escopo === 'todas' ? 'Escolha outro período ou outra marca.' : 'Comece fazendo check-ins, sua performance vai começar a aparecer aqui.'}</div>
       </div>
     `;
   } else {
@@ -27746,7 +27988,7 @@ function _perfRender() {
       const sidebarHtml = `
         <div style="border-right:1px solid var(--neutral-200);background:var(--neutral-0);">
           <div style="padding:12px 14px;font-size:10.5px;color:var(--neutral-500);background:var(--neutral-50,#F5F6FA);font-weight:700;text-transform:uppercase;letter-spacing:0.5px;border-bottom:1px solid var(--neutral-200);">
-            Hospitais (${_perfListaFiltrada(rows).length}${window._perfBuscaLista ? ' de ' + rows.length : ''})
+            ${state.escopo === 'todas' ? 'Empresas' : 'Hospitais'} (${_perfListaFiltrada(rows).length}${window._perfBuscaLista ? ' de ' + rows.length : ''})
           </div>
           ${_perfCampoBuscaHtml()}
           <div id="perfSidebar" style="max-height:520px;overflow-y:auto;">
@@ -27761,7 +28003,7 @@ function _perfRender() {
                      onmouseout="${ativo ? '' : "this.style.background=''"}">
                   <div style="font-family:var(--font-display);font-weight:700;color:${ativo ? 'var(--brand-navy)' : 'var(--brand-navy)'};font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${(r.nome || '').replace(/</g,'&lt;')}</div>
                   <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--neutral-500);margin-top:3px;gap:8px;">
-                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;">${(r.cidade || '—').replace(/</g,'&lt;')} · ${r.visitas} ${r.visitas === 1 ? 'visita' : 'visitas'}${r.tentativas > 0 ? ` · ${r.tentativas} tentativa${r.tentativas === 1 ? '' : 's'}` : ''}</span>
+                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;">${(r.cidade || '—').replace(/</g,'&lt;')} · ${_perfVisLbl(r)}${r.tentativas > 0 ? ` · ${r.tentativas} tentativa${r.tentativas === 1 ? '' : 's'}` : ''}</span>
                     <span style="font-family:var(--font-mono);font-weight:${r.temMatch ? '700' : '400'};color:${r.temMatch ? 'var(--brand-navy)' : 'var(--neutral-400)'};font-style:${r.temMatch ? 'normal' : 'italic'};font-size:11.5px;flex-shrink:0;">${labelFat}</span>
                   </div>
                 </div>
@@ -27784,7 +28026,7 @@ function _perfRender() {
       // Header da lista
       const headerLista = `
         <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;padding:0 2px;">
-          <div style="font-size:10.5px;color:var(--neutral-500);font-weight:700;text-transform:uppercase;letter-spacing:0.4px;">Hospitais (${rows.length})</div>
+          <div style="font-size:10.5px;color:var(--neutral-500);font-weight:700;text-transform:uppercase;letter-spacing:0.4px;">${state.escopo === 'todas' ? 'Empresas' : 'Hospitais'} (${rows.length})</div>
           <div style="font-size:10px;color:var(--neutral-400);">toca pra expandir</div>
         </div>
       `;
@@ -27799,7 +28041,7 @@ function _perfRender() {
                  style="padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;">
               <div style="min-width:0;flex:1;">
                 <div style="font-family:var(--font-display);font-weight:700;color:var(--brand-navy);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${(r.nome || '').replace(/</g,'&lt;')}</div>
-                <div style="font-size:11px;color:var(--neutral-500);margin-top:2px;">${(r.cidade || '—').replace(/</g,'&lt;')} · ${r.visitas} ${r.visitas === 1 ? 'visita' : 'visitas'}${r.tentativas > 0 ? ` · <span style="color:var(--status-warning);font-weight:600;">${r.tentativas} tentativa${r.tentativas === 1 ? '' : 's'}</span>` : ''}${r.temMatch ? ` · ${r.qtd_notas} notas` : ''}</div>
+                <div style="font-size:11px;color:var(--neutral-500);margin-top:2px;">${(r.cidade || '—').replace(/</g,'&lt;')} · ${_perfVisLbl(r)}${r.tentativas > 0 ? ` · <span style="color:var(--status-warning);font-weight:600;">${r.tentativas} tentativa${r.tentativas === 1 ? '' : 's'}</span>` : ''}${r.temMatch ? ` · ${r.qtd_notas} notas` : ''}</div>
               </div>
               <div style="font-family:var(--font-mono);font-weight:700;font-size:12.5px;color:var(--brand-navy);flex-shrink:0;">${labelFat}</div>
               <span style="color:${aberto ? 'var(--brand-navy)' : 'var(--neutral-400)'};font-size:11px;font-weight:700;flex-shrink:0;transition:transform 200ms;${aberto ? 'transform:rotate(180deg);' : ''}">▾</span>
@@ -27839,6 +28081,7 @@ function _perfRender() {
     </div>` : '';
 
   container.innerHTML = `
+    ${_perfBarraHtml()}
     ${bannerMatch}
     ${bannerEsfriando}
     ${kpisHtml}
@@ -27865,7 +28108,11 @@ function _perfRenderDetalhe() {
     return;
   }
   const isDeskPerfDet = isDesktop();
-  const ultVis = r.ultima_visita ? r.ultima_visita.toLocaleDateString('pt-BR', { day:'2-digit', month:'short', year: '2-digit' }) : '—';
+  const ultVis = r.ultima_visita ? r.ultima_visita.toLocaleDateString('pt-BR', { day:'2-digit', month:'short', year: '2-digit' }) : (r.naoVisitada ? 'não visitada' : '—');
+  // 9.32.490: data da última compra (nota fiscal). Exata quando o arquivo já traz; senão, o mês.
+  const _dtBR = (s) => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+  const ultCompra = r.ultima_compra ? (r.ultima_compra_exata ? _dtBR(r.ultima_compra) : _perfLabelMes(String(r.ultima_compra).slice(0, 7))) : '';
+  const ultMarca = r.ultimo_mes_marca ? _perfLabelMes(r.ultimo_mes_marca) : '';
   const temProdutos = (r.produtos || []).length > 0;
   const topN = window._perfTopN || 10;
 
@@ -27879,16 +28126,24 @@ function _perfRenderDetalhe() {
           ${(r.cidade || '—').replace(/</g,'&lt;')}${r.estado ? ' · ' + r.estado : ''}${r.clienteFantasia && r.clienteFantasia !== r.nome ? ` · ${r.clienteFantasia.replace(/</g,'&lt;')}` : ''}
         </div>
       </div>
-      <div style="text-align:right;flex-shrink:0;">
-        <div style="font-size:10.5px;color:var(--neutral-500);text-transform:uppercase;letter-spacing:0.4px;font-weight:600;">Última visita</div>
-        <div style="font-size:13px;font-weight:700;color:var(--brand-navy);font-family:var(--font-mono);margin-top:2px;">${ultVis}</div>
+      <div style="text-align:right;flex-shrink:0;display:flex;gap:18px;">
+        <div>
+          <div style="font-size:10.5px;color:var(--neutral-500);text-transform:uppercase;letter-spacing:0.4px;font-weight:600;">Última visita</div>
+          <div style="font-size:13px;font-weight:700;color:var(--brand-navy);font-family:var(--font-mono);margin-top:2px;">${ultVis}</div>
+        </div>
+        ${ultCompra ? `<div>
+          <div style="font-size:10.5px;color:var(--neutral-500);text-transform:uppercase;letter-spacing:0.4px;font-weight:600;">Última compra</div>
+          <div style="font-size:13px;font-weight:700;color:var(--brand-navy);font-family:var(--font-mono);margin-top:2px;">${ultCompra}</div>
+          ${ultMarca ? `<div style="font-size:10.5px;color:var(--neutral-500);margin-top:2px;">desta marca: ${ultMarca}</div>` : ''}
+        </div>` : ''}
       </div>
     </div>
   ` : `
     <div style="font-size:11px;color:var(--neutral-600);margin-bottom:10px;display:flex;justify-content:space-between;gap:8px;">
       <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;">${r.estado ? (r.cidade || '—').replace(/</g,'&lt;') + ' · ' + r.estado : (r.cidade || '—').replace(/</g,'&lt;')}${r.clienteFantasia && r.clienteFantasia !== r.nome ? ` · ${r.clienteFantasia.replace(/</g,'&lt;').slice(0, 30)}` : ''}</span>
-      <span style="color:var(--neutral-500);flex-shrink:0;">Última: <strong style="color:var(--brand-navy);font-family:var(--font-mono);">${ultVis}</strong></span>
+      <span style="color:var(--neutral-500);flex-shrink:0;">Última visita: <strong style="color:var(--brand-navy);font-family:var(--font-mono);">${ultVis}</strong></span>
     </div>
+    ${ultCompra ? `<div style="font-size:11px;color:var(--neutral-600);margin:-4px 0 10px;">Última compra: <strong style="color:var(--brand-navy);font-family:var(--font-mono);">${ultCompra}</strong>${ultMarca ? ` · desta marca: ${ultMarca}` : ''}</div>` : ''}
   `;
 
   // Mini-KPIs do hospital (5x1 desktop, 2x3 mobile) — Sprint 9.32.41: card de Devoluções por hospital
@@ -27986,13 +28241,27 @@ function _perfRenderDetalhe() {
 
     const seletorTopN = produtosFiltrados.length > 10 ? `
       <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-        ${[10, 20, 30, 50].filter(n => n <= 50).map(n => `
+        ${[10, 20, 50, 9999].map(n => `
           <button onclick="window._perfTrocarTopN(${n})" class="perf-topn-btn ${n === topN ? 'is-active' : ''}"
-                  style="background:${n === topN ? 'var(--brand-navy)' : 'var(--neutral-0)'};color:${n === topN ? '#fff' : 'var(--neutral-700)'};border:1px solid ${n === topN ? 'var(--brand-navy)' : 'var(--neutral-200)'};border-radius:6px;padding:3px 8px;cursor:pointer;font-size:10.5px;font-weight:600;font-family:inherit;transition:all 120ms;">${n}</button>
+                  style="background:${n === topN ? 'var(--brand-navy)' : 'var(--neutral-0)'};color:${n === topN ? '#fff' : 'var(--neutral-700)'};border:1px solid ${n === topN ? 'var(--brand-navy)' : 'var(--neutral-200)'};border-radius:6px;padding:3px 8px;cursor:pointer;font-size:10.5px;font-weight:600;font-family:inherit;transition:all 120ms;">${n === 9999 ? 'Todos' : n}</button>
         `).join('')}
       </div>
     ` : '';
 
+    // 9.32.490: busca de produto (o item podia estar fora do Top 10 e parecer que não comprou)
+    const _normP = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const _pal = _normP(window._perfBuscaProd || '').split(/\s+/).filter(Boolean);
+    const produtosVisiveis = (_pal.length
+      ? produtosFiltrados.filter(pr => _pal.every(w => _normP((pr.descricao || '') + ' ' + (pr.marca || '')).includes(w)))
+      : produtosFiltrados.slice(0, topN)
+    ).map(pr => ({ p: pr, rank: produtosFiltrados.indexOf(pr) + 1 }));
+    const buscaProdHtml = r.produtos.length > 10 ? `
+      <div style="position:relative;margin:0 0 8px;">
+        <span class="material-symbols-rounded" style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:16px;color:var(--neutral-400);pointer-events:none;">search</span>
+        <input id="perfBuscaProd" type="search" value="${String(window._perfBuscaProd || '').replace(/"/g, '&quot;')}" oninput="window._perfFiltrarProd(this.value)"
+               placeholder="Buscar produto (ex.: nutren cream)" autocomplete="off"
+               style="width:100%;height:32px;padding:0 10px 0 32px;border:1px solid var(--neutral-200);border-radius:8px;font-size:12px;font-family:inherit;color:var(--brand-navy);" />
+      </div>` : '';
     const lblItens = marcaAtiva === 'Todas'
       ? `${r.produtos.length} ${r.produtos.length === 1 ? 'item' : 'itens'} · Top ${Math.min(topN, r.produtos.length)}`
       : `${produtosFiltrados.length} de ${r.produtos.length} (${marcaAtiva.replace(/</g,'&lt;')}) · Top ${Math.min(topN, produtosFiltrados.length)}`;
@@ -28003,15 +28272,18 @@ function _perfRenderDetalhe() {
         ${seletorTopN}
       </div>
       ${chipsMarcaHtml}
+      ${buscaProdHtml}
       <div style="display:flex;flex-direction:column;gap:3px;">
-        ${produtosFiltrados.slice(0, topN).map((prod, i) => `
+        ${produtosVisiveis.map(({ p: prod, rank }) => `
           <div style="display:flex;align-items:center;gap:8px;background:var(--neutral-0);border:1px solid var(--neutral-200);border-radius:6px;padding:5px 8px;font-size:${isDeskPerfDet ? '12px' : '11px'};">
-            <span style="display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:18px;background:var(--neutral-100);color:var(--neutral-700);border-radius:4px;font-size:9.5px;font-weight:700;font-family:var(--font-mono);flex-shrink:0;">#${i+1}</span>
+            <span style="display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:18px;background:var(--neutral-100);color:var(--neutral-700);border-radius:4px;font-size:9.5px;font-weight:700;font-family:var(--font-mono);flex-shrink:0;">#${rank}</span>
             <span style="flex:1;color:var(--brand-navy);font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${(prod.descricao || '').replace(/</g,'&lt;')}</span>
             ${prod.marca ? `<span style="color:var(--neutral-500);font-size:9.5px;font-weight:400;flex-shrink:0;">${prod.marca.replace(/</g,'&lt;')}</span>` : ''}
+            ${prod.faturamento ? `<span style="font-family:var(--font-mono);font-size:10.5px;font-weight:700;color:var(--brand-navy);flex-shrink:0;">${_perfFmtMoeda(prod.faturamento)}</span>` : ''}
           </div>
         `).join('')}
         ${produtosFiltrados.length === 0 ? `<div style="padding:14px;text-align:center;color:var(--neutral-500);font-size:12px;background:var(--neutral-50,#F5F6FA);border-radius:6px;">Nenhum item da marca selecionada.</div>` : ''}
+        ${produtosFiltrados.length > 0 && produtosVisiveis.length === 0 ? `<div style="padding:14px;text-align:center;color:var(--neutral-500);font-size:12px;background:var(--neutral-50,#F5F6FA);border-radius:6px;">Nenhum produto com esse nome nesta instituição no período.</div>` : ''}
       </div>
     `;
   } else if (r.temMatch) {
@@ -28022,8 +28294,9 @@ function _perfRenderDetalhe() {
     `;
   }
 
+  const avisoNaoVis = r.naoVisitada ? `<div style="background:#F5F6FA;border:1px solid var(--neutral-200);border-radius:9px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:var(--neutral-700);display:flex;gap:8px;align-items:center;"><span class="material-symbols-rounded" style="font-size:17px;color:var(--neutral-500);">domain</span><span>Você ainda não visitou esta empresa no período. As compras aparecem aqui para consulta.</span></div>` : '';   // 9.32.490
   const avisoConta = r.contaDe ? `<div style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:9px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:var(--brand-navy);display:flex;gap:8px;align-items:center;"><span class="material-symbols-rounded" style="font-size:17px;">group</span><span>Esta conta é de <b>${(r.contaDe || '').replace(/</g, '&lt;')}</b>, que é o responsável. O faturamento aparece aqui só para consulta e não entra no seu total.</span></div>` : '';   // 9.32.487
-  det.innerHTML = headerHtml + avisoConta + kpisDetHtml + itensHtml;
+  det.innerHTML = headerHtml + avisoNaoVis + avisoConta + kpisDetHtml + itensHtml;
 }
 
 // Sprint 9.32.401: filtro dentro da lista de hospitais.
@@ -28051,7 +28324,9 @@ function _perfListaFiltrada(rows) {
   if (!t) return comIdx;
   return comIdx.filter(({ r }) =>
     String(r.nome || '').toLowerCase().includes(t) ||
-    String(r.cidade || '').toLowerCase().includes(t)
+    String(r.cidade || '').toLowerCase().includes(t) ||
+    String(r.clienteFantasia || '').toLowerCase().includes(t) ||   // 9.32.490
+    (t.replace(/\D/g, '').length >= 4 && String(r.cnpjNorm || '').includes(t.replace(/\D/g, '')))
   );
 }
 
@@ -28077,7 +28352,18 @@ window._perfSelecionarHospital = function(idx) {
   }
   window._perfTopN = 10;
   window._perfMarcaFiltro = 'Todas';
+  window._perfBuscaProd = '';
   _perfRender();
+};
+
+// 9.32.490: busca de produto dentro do hospital aberto
+window._perfFiltrarProd = function(t) {
+  window._perfBuscaProd = t || '';
+  _perfRenderDetalhe();
+  setTimeout(() => {
+    const el = document.getElementById('perfBuscaProd');
+    if (el) { el.focus(); const v = el.value; el.value = ''; el.value = v; }
+  }, 0);
 };
 
 // Sprint 9.32.23: troca Top N (substitui versão anterior)
@@ -28429,6 +28715,8 @@ window._perfTrocarPeriodo = async function(periodo) {
   window._perfSelectedIdx = null;
   window._perfTopN = 10;
   window._perfMarcaFiltro = 'Todas';
+  window._perfBuscaProd = '';   // 9.32.490
+  const _tk = window._perfTk = (window._perfTk || 0) + 1;
   // Re-render dos botões. Sprint 9.32.387: se o recorte for mês/ano/intervalo,
   // nenhuma pílula fica ativa (elas são atalhos, não o estado escolhido).
   ['tudo','12m','6m','3m','mes'].forEach(p => {
@@ -28456,6 +28744,7 @@ window._perfTrocarPeriodo = async function(periodo) {
   }
   _perfRender(); // mostra spinner
   const state = await _perfCalcular({ userId: user.id, periodo });
+  if (_tk !== window._perfTk) return;   // 9.32.490: já pediram outro recorte
   window._perfState = state;
   _perfRender();
 };
@@ -28470,9 +28759,11 @@ function renderNutriPerformanceFallback() {
 
   // Sprint 9.32.25: agora renderiza de verdade no mobile (acordeão da Sprint 9.32.24)
   setTimeout(async () => {
+    const _tk = window._perfTk = (window._perfTk || 0) + 1;   // 9.32.490
     window._perfState = null;
     _perfRender();
     const state = await _perfCalcular({ userId: user.id, periodo });
+    if (_tk !== window._perfTk) return;
     window._perfState = state;
     _perfRender();
   }, 0);
@@ -28521,9 +28812,11 @@ function renderNutriPerformanceDesktop() {
   window._perfPeriodo = periodo;
 
   setTimeout(async () => {
+    const _tk = window._perfTk = (window._perfTk || 0) + 1;   // 9.32.490
     window._perfState = null;
     _perfRender();
     const state = await _perfCalcular({ userId: user.id, periodo });
+    if (_tk !== window._perfTk) return;
     window._perfState = state;
     _perfRender();
   }, 0);
@@ -28540,7 +28833,7 @@ function renderNutriPerformanceDesktop() {
               </span>
               <span id="perfBadgeAtualizado" class="perf-badge-atualizado" style="display:none;"></span>
             </div>
-            <div style="font-size:12.5px;color:var(--neutral-600);margin-top:2px;">Cruzamento das suas visitas com o faturamento das instituições. Matching por CNPJ.</div>
+            <div style="font-size:12.5px;color:var(--neutral-600);margin-top:2px;">Suas visitas cruzadas com o faturamento por CNPJ. Em "Todas as empresas", as vendas de todos os clientes.</div>
           </div>
           <div class="review-tabs" style="margin:0;">
             <button class="review-tab ${periodo === 'mes' ? 'is-active' : ''}" id="perfBtn-mes" onclick="_perfTrocarPeriodo('mes')">Este mês</button>
@@ -28570,6 +28863,480 @@ function renderNutriPerformanceDesktop() {
     activeId: 'performance',
   });
 }
+
+/* ==========================================================================
+   9.32.490: PORTFÓLIO DE PRODUTOS (pedido da Paula)
+   Todo mundo logado vê, inclusive o atendimento. Admin e assessores cadastram
+   e editam; só admin exclui. Foto e ficha em PDF no bucket público 'portfolio'.
+   Intercambialidade: a troca vale nos dois sentidos.
+   ========================================================================== */
+window._pf = window._pf || { lista: [], trocas: [], busca: '', marca: '', categoria: '', erro: '' };
+
+function _pfPodeEditar() {
+  const u = getCurrentUserReal();
+  return !!u && (u.perfil === 'admin' || u.perfil === 'nutricionista');
+}
+function _pfEhAdmin() { const u = getCurrentUserReal(); return !!u && u.perfil === 'admin'; }
+function _pfEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function _pfNorm(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+function _pfUrl(path) {
+  if (!path) return '';
+  try { return db.storage.from('portfolio').getPublicUrl(path).data.publicUrl || ''; } catch (e) { return ''; }
+}
+function _pfFechar() { document.getElementById('pfModal')?.remove(); }
+
+function renderPortfolio() {
+  const user = getCurrentUser();
+  if (!user) {
+    setFlash('info', 'Faça login para acessar essa área');
+    window.location.hash = '#/login';
+    return '<div class="splash"><div class="splash__spinner"></div></div>';
+  }
+  setTimeout(() => _pfCarregar(), 0);
+  const desk = isDesktop();
+  const estSel = 'height:38px;padding:0 9px;border-radius:9px;border:1px solid var(--neutral-200);background:#fff;font-size:12.5px;font-family:inherit;color:var(--brand-navy);font-weight:600;cursor:pointer;max-width:100%;';
+  const corpo = `
+    <div style="max-width:1280px;margin:0 auto;">
+      <div style="background:var(--neutral-0);border:1px solid var(--neutral-200);border-radius:14px;padding:16px 18px;margin-bottom:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div style="min-width:0;">
+            <div style="font-family:var(--font-display);font-weight:700;color:var(--brand-navy);font-size:16px;display:flex;align-items:center;gap:8px;">
+              <span class="material-symbols-rounded" style="font-size:22px;color:var(--brand-lime);">menu_book</span>Portfólio de produtos
+            </div>
+            <div style="font-size:12.5px;color:var(--neutral-600);margin-top:2px;">Foto, ficha técnica e sugestão de troca de cada produto.</div>
+          </div>
+          ${_pfPodeEditar() ? `<button onclick="_pfAbrirForm()" style="background:var(--brand-lime);color:#fff;border:0;padding:10px 16px;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:6px;"><span class="material-symbols-rounded" style="font-size:18px;">add</span>Novo produto</button>` : ''}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+          <div style="position:relative;flex:1;min-width:220px;">
+            <span class="material-symbols-rounded" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);font-size:18px;color:var(--neutral-400);pointer-events:none;">search</span>
+            <input id="pfBusca" type="search" autocomplete="off" value="${_pfEsc(window._pf.busca)}" oninput="_pfFiltrar()"
+                   placeholder="Buscar por nome, marca, indicação ou palavra-chave"
+                   style="width:100%;height:38px;padding:0 12px 0 36px;border:1px solid var(--neutral-200);border-radius:9px;font-size:13px;font-family:inherit;color:var(--brand-navy);" />
+          </div>
+          <select id="pfMarca" onchange="_pfFiltrar()" style="${estSel}"><option value="">Todas as marcas</option></select>
+          <select id="pfCat" onchange="_pfFiltrar()" style="${estSel}"><option value="">Todas as categorias</option></select>
+        </div>
+      </div>
+      <div id="pfInfo" style="font-size:11.5px;color:var(--neutral-500);margin:0 2px 8px;"></div>
+      <div id="pfGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(${desk ? 210 : 150}px,1fr));gap:${desk ? 12 : 9}px;">
+        <div style="grid-column:1/-1;padding:40px;text-align:center;color:var(--neutral-500);font-size:13px;"><div class="splash__spinner" style="margin:0 auto 10px;"></div>Carregando o portfólio...</div>
+      </div>
+    </div>`;
+  if (desk) {
+    if (user.perfil === 'admin') return desktopShell({ title: 'Portfólio de produtos', breadcrumb: ['Comercial', 'Portfólio'], content: corpo, activeId: 'portfolio' });
+    if (user.perfil === 'atendente') return desktopShell({ title: 'Portfólio de produtos', breadcrumb: ['Loja', 'Portfólio'], content: corpo, activeId: 'portfolio', navItems: FUNIL_NAV_ATENDENTE });
+    return desktopShellNutri({ title: 'Portfólio de produtos', breadcrumb: ['Nutri', 'Portfólio'], content: corpo, activeId: 'portfolio' });
+  }
+  return `
+    <div class="mobile-app">
+      ${mobileTopBar({ title: 'Portfólio', showBack: true })}
+      <main class="mcontent" style="padding:14px;">${corpo}</main>
+      ${user.perfil === 'nutricionista' ? bottomNav('') : ''}
+    </div>`;
+}
+
+async function _pfCarregar() {
+  if (!document.getElementById('pfGrid')) return;
+  try {
+    const [r1, r2] = await Promise.all([
+      db.from('portfolio_produtos').select('*').eq('ativo', true).order('nome'),
+      db.from('portfolio_trocas').select('id, produto_id, substituto_id, observacao'),
+    ]);
+    if (r1.error) throw r1.error;
+    if (r2.error) throw r2.error;
+    window._pf.lista = r1.data || [];
+    window._pf.trocas = r2.data || [];
+    window._pf.erro = '';
+  } catch (e) {
+    const msg = String(e?.message || e);
+    window._pf.erro = /does not exist|relation|schema cache|Could not find/i.test(msg)
+      ? 'O portfólio ainda não foi ativado no servidor. Avise o administrador.'
+      : 'Não consegui carregar o portfólio: ' + msg;
+  }
+  _pfPreencherFiltros();
+  _pfRenderGrid();
+}
+
+function _pfUnicos(campo) {
+  return [...new Set((window._pf.lista || []).map(p => String(p[campo] || '').trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }));
+}
+function _pfPreencherFiltros() {
+  const selM = document.getElementById('pfMarca');
+  const selC = document.getElementById('pfCat');
+  if (selM) selM.innerHTML = '<option value="">Todas as marcas</option>' + _pfUnicos('marca').map(m => `<option value="${_pfEsc(m)}" ${m === window._pf.marca ? 'selected' : ''}>${_pfEsc(m)}</option>`).join('');
+  if (selC) selC.innerHTML = '<option value="">Todas as categorias</option>' + _pfUnicos('categoria').map(m => `<option value="${_pfEsc(m)}" ${m === window._pf.categoria ? 'selected' : ''}>${_pfEsc(m)}</option>`).join('');
+}
+window._pfFiltrar = function() {
+  window._pf.busca = document.getElementById('pfBusca')?.value || '';
+  window._pf.marca = document.getElementById('pfMarca')?.value || '';
+  window._pf.categoria = document.getElementById('pfCat')?.value || '';
+  _pfRenderGrid();
+};
+
+// trocas do produto, nos dois sentidos
+function _pfTrocasDe(id) {
+  const porId = new Map((window._pf.lista || []).map(p => [p.id, p]));
+  const out = [];
+  (window._pf.trocas || []).forEach(t => {
+    const outro = t.produto_id === id ? t.substituto_id : t.substituto_id === id ? t.produto_id : null;
+    if (outro && porId.get(outro)) out.push({ t, prod: porId.get(outro) });
+  });
+  return out.sort((a, b) => String(a.prod.nome).localeCompare(String(b.prod.nome), 'pt-BR'));
+}
+
+function _pfRenderGrid() {
+  const grid = document.getElementById('pfGrid');
+  if (!grid) return;
+  const info = document.getElementById('pfInfo');
+  const caixa = (html) => `<div style="grid-column:1/-1;padding:44px 20px;text-align:center;color:var(--neutral-500);background:var(--neutral-0);border:1px solid var(--neutral-200);border-radius:14px;font-size:13px;">${html}</div>`;
+  if (window._pf.erro) {
+    if (info) info.textContent = '';
+    grid.innerHTML = caixa(`<span style="color:var(--status-danger,#D33);">${_pfEsc(window._pf.erro)}</span>`);
+    return;
+  }
+  const todos = window._pf.lista || [];
+  if (!todos.length) {
+    if (info) info.textContent = '';
+    grid.innerHTML = caixa(`<span class="material-symbols-rounded" style="font-size:44px;color:var(--neutral-300);">menu_book</span>
+      <div style="margin-top:8px;font-family:var(--font-display);font-weight:700;color:var(--brand-navy);">Nenhum produto cadastrado ainda</div>
+      <div style="font-size:12.5px;margin-top:4px;">${_pfPodeEditar() ? 'Clique em "Novo produto" para cadastrar o primeiro.' : 'Assim que a equipe cadastrar, os produtos aparecem aqui.'}</div>`);
+    return;
+  }
+  const pal = _pfNorm(window._pf.busca).split(/\s+/).filter(Boolean);
+  const lista = todos.filter(p => {
+    if (window._pf.marca && String(p.marca || '').trim() !== window._pf.marca) return false;
+    if (window._pf.categoria && String(p.categoria || '').trim() !== window._pf.categoria) return false;
+    if (!pal.length) return true;
+    const alvo = _pfNorm([p.nome, p.marca, p.categoria, p.apresentacao, p.codigo, p.palavras_chave, p.descricao, p.indicacoes, p.ficha_tecnica].join(' '));
+    return pal.every(w => alvo.includes(w));
+  });
+  if (info) info.textContent = `${lista.length} de ${todos.length} produto${todos.length === 1 ? '' : 's'}`;
+  if (!lista.length) { grid.innerHTML = caixa('Nenhum produto encontrado com essa busca.'); return; }
+  grid.innerHTML = lista.map(p => {
+    const foto = _pfUrl(p.foto_path);
+    const nT = _pfTrocasDe(p.id).length;
+    const chip = (bg, cor, txt) => `<span style="background:${bg};color:${cor};border-radius:999px;padding:2px 8px;font-size:10.5px;font-weight:600;display:inline-flex;align-items:center;gap:3px;">${txt}</span>`;
+    return `
+      <div onclick="_pfAbrirDetalhe('${p.id}')" style="background:var(--neutral-0);border:1px solid var(--neutral-200);border-radius:12px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:box-shadow 120ms;"
+           onmouseover="this.style.boxShadow='0 6px 18px rgba(10,31,92,0.10)'" onmouseout="this.style.boxShadow=''">
+        <div style="aspect-ratio:4/3;background:#fff;border-bottom:1px solid var(--neutral-100);display:flex;align-items:center;justify-content:center;overflow:hidden;">
+          ${foto ? `<img src="${_pfEsc(foto)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:contain;" />` : `<span class="material-symbols-rounded" style="font-size:40px;color:var(--neutral-300);">inventory_2</span>`}
+        </div>
+        <div style="padding:10px 12px;display:flex;flex-direction:column;gap:3px;flex:1;">
+          <div style="font-family:var(--font-display);font-weight:700;color:var(--brand-navy);font-size:13px;line-height:1.25;">${_pfEsc(p.nome)}</div>
+          <div style="font-size:11.5px;color:var(--neutral-600);">${_pfEsc([p.marca, p.apresentacao].filter(Boolean).join(' · '))}</div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:auto;padding-top:6px;">
+            ${p.categoria ? chip('#EEF2FF', 'var(--brand-navy)', _pfEsc(p.categoria)) : ''}
+            ${nT ? chip('#EEF6E6', '#3F6212', `<span class="material-symbols-rounded" style="font-size:13px;">swap_horiz</span>${nT} troca${nT === 1 ? '' : 's'}`) : ''}
+            ${p.ficha_path ? chip('#FEF3C7', '#92400E', 'PDF') : ''}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+window._pfAbrirDetalhe = function(id) {
+  const p = (window._pf.lista || []).find(x => x.id === id);
+  if (!p) return;
+  _pfFechar();
+  const foto = _pfUrl(p.foto_path);
+  const trocas = _pfTrocasDe(p.id);
+  const sec = (tit, txt) => txt ? `
+    <div style="margin-top:14px;">
+      <div style="font-size:10.5px;color:var(--neutral-500);text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:4px;">${tit}</div>
+      <div style="font-size:13px;color:#1F2937;line-height:1.5;white-space:pre-wrap;">${_pfEsc(txt)}</div>
+    </div>` : '';
+  const bd = document.createElement('div');
+  bd.className = 'modal-backdrop';
+  bd.id = 'pfModal';
+  bd.innerHTML = `
+    <div class="modal-card" style="max-width:720px;max-height:92vh;display:flex;flex-direction:column;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;border-bottom:1px solid var(--neutral-100);">
+        <div style="font-family:var(--font-display);font-weight:700;color:var(--brand-navy);font-size:15px;line-height:1.25;">${_pfEsc(p.nome)}</div>
+        <button onclick="_pfFechar()" title="Fechar" style="background:none;border:none;cursor:pointer;color:var(--neutral-500);padding:4px;"><span class="material-symbols-rounded">close</span></button>
+      </div>
+      <div style="overflow-y:auto;padding:16px 18px;">
+        <div style="display:flex;gap:16px;flex-wrap:wrap;">
+          <div style="flex:0 0 220px;max-width:100%;aspect-ratio:1/1;background:#fff;border:1px solid var(--neutral-100);border-radius:12px;display:flex;align-items:center;justify-content:center;overflow:hidden;">
+            ${foto ? `<a href="${_pfEsc(foto)}" target="_blank" rel="noopener" style="display:block;width:100%;height:100%;"><img src="${_pfEsc(foto)}" alt="" style="width:100%;height:100%;object-fit:contain;" /></a>` : '<span class="material-symbols-rounded" style="font-size:54px;color:var(--neutral-300);">inventory_2</span>'}
+          </div>
+          <div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:6px;font-size:13px;">
+            ${[['Marca', p.marca], ['Categoria', p.categoria], ['Apresentação', p.apresentacao], ['Código', p.codigo]].filter(x => x[1]).map(([k, v]) => `<div><span style="color:var(--neutral-500);">${k}:</span> <b style="color:var(--brand-navy);">${_pfEsc(v)}</b></div>`).join('')}
+            ${p.ficha_path ? `<a href="${_pfEsc(_pfUrl(p.ficha_path))}" target="_blank" rel="noopener" style="margin-top:6px;align-self:flex-start;display:inline-flex;align-items:center;gap:6px;background:var(--brand-navy);color:#fff;text-decoration:none;padding:8px 12px;border-radius:9px;font-size:12.5px;font-weight:700;"><span class="material-symbols-rounded" style="font-size:18px;">picture_as_pdf</span>Ficha técnica (PDF)</a>` : ''}
+            ${p.palavras_chave ? `<div style="font-size:11.5px;color:var(--neutral-500);margin-top:4px;">Palavras-chave: ${_pfEsc(p.palavras_chave)}</div>` : ''}
+          </div>
+        </div>
+        ${sec('Descrição', p.descricao)}
+        ${sec('Indicações', p.indicacoes)}
+        ${sec('Ficha técnica', p.ficha_tecnica)}
+        ${sec('Modo de uso', p.modo_uso)}
+        ${sec('Contraindicações e cuidados', p.contraindicacoes)}
+        <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--neutral-100);">
+          <div style="font-size:10.5px;color:var(--neutral-500);text-transform:uppercase;letter-spacing:0.5px;font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:5px;"><span class="material-symbols-rounded" style="font-size:16px;">swap_horiz</span>Intercambialidade: sugestão de troca</div>
+          ${trocas.length ? trocas.map(x => `
+            <div onclick="_pfAbrirDetalhe('${x.prod.id}')" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--neutral-200);border-radius:9px;margin-bottom:6px;">
+              <span class="material-symbols-rounded" style="color:var(--brand-lime);">sync_alt</span>
+              <div style="flex:1;min-width:0;">
+                <div style="font-weight:700;color:var(--brand-navy);font-size:13px;">${_pfEsc(x.prod.nome)}</div>
+                <div style="font-size:11.5px;color:var(--neutral-600);">${_pfEsc([x.prod.marca, x.t.observacao].filter(Boolean).join(' · '))}</div>
+              </div>
+              <span class="material-symbols-rounded" style="font-size:18px;color:var(--neutral-300);">chevron_right</span>
+            </div>`).join('')
+          : '<div style="font-size:12.5px;color:var(--neutral-500);">Nenhuma sugestão de troca cadastrada.</div>'}
+        </div>
+      </div>
+      ${_pfPodeEditar() ? `
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding:12px 18px;border-top:1px solid var(--neutral-100);">
+        ${_pfEhAdmin() ? `<button class="modal-btn modal-btn--secondary" style="flex:0 0 auto;color:var(--status-danger,#D33);" onclick="_pfExcluir('${p.id}')">Excluir</button>` : ''}
+        <button class="modal-btn modal-btn--primary" style="flex:0 0 auto;" onclick="_pfAbrirForm('${p.id}')">Editar</button>
+      </div>` : ''}
+    </div>`;
+  bd.addEventListener('click', (e) => { if (e.target === bd) bd.remove(); });
+  document.body.appendChild(bd);
+};
+
+function _pfTrocasRender() {
+  const box = document.getElementById('pfTrocasBox');
+  if (!box) return;
+  const idAtual = window._pfIdForm || '';
+  const outros = (window._pf.lista || []).filter(x => x.id !== idAtual)
+    .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  if (!outros.length) {
+    box.innerHTML = '<div style="font-size:12px;color:var(--neutral-500);margin-bottom:6px;">Cadastre outros produtos para poder indicar a troca.</div>';
+    return;
+  }
+  const est = 'height:36px;padding:0 9px;border-radius:8px;border:1.5px solid var(--neutral-200);background:#fff;font-size:12.5px;font-family:inherit;color:var(--brand-navy);';
+  box.innerHTML = (window._pfTrocasForm || []).map((l, i) => `
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap;">
+      <select onchange="window._pfTrocasForm[${i}].outro=this.value" style="${est}flex:2;min-width:170px;">
+        <option value="">Escolha o produto...</option>
+        ${outros.map(o => `<option value="${o.id}" ${o.id === l.outro ? 'selected' : ''}>${_pfEsc(o.nome)}${o.marca ? ' · ' + _pfEsc(o.marca) : ''}</option>`).join('')}
+      </select>
+      <input type="text" value="${_pfEsc(l.obs)}" oninput="window._pfTrocasForm[${i}].obs=this.value" maxlength="200"
+             placeholder="Observação (ex.: mesma diluição)" style="${est}flex:2;min-width:140px;" />
+      <button type="button" onclick="window._pfTrocasForm.splice(${i},1);_pfTrocasRender()" title="Remover"
+              style="width:34px;height:34px;border:1px solid var(--neutral-200);background:#fff;border-radius:8px;cursor:pointer;color:var(--neutral-500);display:inline-flex;align-items:center;justify-content:center;padding:0;"><span class="material-symbols-rounded" style="font-size:18px;">close</span></button>
+    </div>`).join('');
+}
+window._pfTrocaAdd = function() {
+  window._pfTrocasForm = window._pfTrocasForm || [];
+  window._pfTrocasForm.push({ outro: '', obs: '' });
+  _pfTrocasRender();
+};
+
+window._pfAbrirForm = function(id) {
+  if (!_pfPodeEditar()) return;
+  const p = id ? (window._pf.lista || []).find(x => x.id === id) : null;
+  if (id && !p) return;
+  _pfFechar();
+  window._pfIdForm = p ? p.id : '';
+  window._pfTrocasForm = p ? _pfTrocasDe(p.id).map(x => ({ outro: x.prod.id, obs: x.t.observacao || '' })) : [];
+  const v = (c) => _pfEsc(p ? (p[c] || '') : '');
+  const estCampo = 'width:100%;padding:9px 11px;border:1.5px solid var(--neutral-200);border-radius:9px;font-size:13.5px;font-family:inherit;';
+  const inp = (idc, rot, campo, ph, extra = '') => `<div class="report-field" style="margin-bottom:10px;"><label for="${idc}">${rot}</label><input id="${idc}" type="text" value="${v(campo)}" placeholder="${ph}" ${extra} style="${estCampo}" /></div>`;
+  const area = (idc, rot, campo, ph, rows = 3) => `<div class="report-field" style="margin-bottom:10px;"><label for="${idc}">${rot}</label><textarea id="${idc}" rows="${rows}" placeholder="${ph}" style="${estCampo}resize:vertical;">${v(campo)}</textarea></div>`;
+  const foto = p ? _pfUrl(p.foto_path) : '';
+  const bd = document.createElement('div');
+  bd.className = 'modal-backdrop';
+  bd.id = 'pfModal';
+  bd.innerHTML = `
+    <div class="modal-card" style="max-width:760px;max-height:94vh;display:flex;flex-direction:column;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;border-bottom:1px solid var(--neutral-100);">
+        <div style="font-family:var(--font-display);font-weight:700;color:var(--brand-navy);font-size:15px;">${p ? 'Editar produto' : 'Novo produto'}</div>
+        <button onclick="_pfFechar()" title="Fechar" style="background:none;border:none;cursor:pointer;color:var(--neutral-500);padding:4px;"><span class="material-symbols-rounded">close</span></button>
+      </div>
+      <div style="overflow-y:auto;padding:16px 18px;">
+        <datalist id="pfDlMarca">${_pfUnicos('marca').map(m => `<option value="${_pfEsc(m)}">`).join('')}</datalist>
+        <datalist id="pfDlCat">${_pfUnicos('categoria').map(m => `<option value="${_pfEsc(m)}">`).join('')}</datalist>
+        <datalist id="pfDlCatalogo"></datalist>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 12px;">
+          ${inp('pfNome', 'Nome do produto <span style="color:var(--status-danger);">*</span>', 'nome', 'Ex.: Nutren Cream 200 g', 'list="pfDlCatalogo" maxlength="160" autocomplete="off"')}
+          ${inp('pfMarcaF', 'Marca', 'marca', 'Ex.: Nestlé', 'list="pfDlMarca" autocomplete="off"')}
+          ${inp('pfCatF', 'Categoria', 'categoria', 'Ex.: Suplemento oral', 'list="pfDlCat" autocomplete="off"')}
+          ${inp('pfApres', 'Apresentação', 'apresentacao', 'Ex.: pote 200 g, sabor baunilha')}
+          ${inp('pfCod', 'Código', 'codigo', 'Código interno ou EAN')}
+          ${inp('pfPal', 'Palavras-chave (ajudam na busca)', 'palavras_chave', 'Ex.: disfagia, hiperproteico, sem lactose')}
+        </div>
+        ${area('pfDesc', 'Descrição', 'descricao', 'O que é o produto, em poucas linhas')}
+        ${area('pfInd', 'Indicações', 'indicacoes', 'Para quem e para quê')}
+        ${area('pfFicha', 'Ficha técnica', 'ficha_tecnica', 'Composição, informação nutricional, valores por porção...', 5)}
+        ${area('pfModo', 'Modo de uso', 'modo_uso', 'Preparo, diluição, posologia')}
+        ${area('pfContra', 'Contraindicações e cuidados', 'contraindicacoes', '')}
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:6px 0 12px;">
+          <div class="report-field">
+            <label for="pfFoto">Foto do produto</label>
+            <div style="display:flex;gap:10px;align-items:center;">
+              <div id="pfFotoPrev" style="width:64px;height:64px;border-radius:9px;background:#fff;border:1px solid var(--neutral-200);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;">
+                ${foto ? `<img src="${_pfEsc(foto)}" alt="" style="width:100%;height:100%;object-fit:contain;" />` : '<span class="material-symbols-rounded" style="color:var(--neutral-300);">image</span>'}
+              </div>
+              <input id="pfFoto" type="file" accept="image/*" style="font-size:12px;min-width:0;flex:1;" />
+            </div>
+            ${p && p.foto_path ? '<label style="font-size:11.5px;font-weight:normal;display:flex;gap:5px;align-items:center;margin-top:5px;"><input type="checkbox" id="pfFotoRem" /> Remover a foto atual</label>' : ''}
+          </div>
+          <div class="report-field">
+            <label for="pfPdf">Ficha técnica em PDF (opcional, até 10 MB)</label>
+            <input id="pfPdf" type="file" accept="application/pdf" style="font-size:12px;width:100%;" />
+            ${p && p.ficha_path ? `<div style="font-size:11.5px;margin-top:5px;color:var(--neutral-600);">Atual: ${_pfEsc(p.ficha_nome || 'ficha.pdf')} <label style="font-weight:normal;display:inline-flex;gap:4px;align-items:center;margin-left:6px;"><input type="checkbox" id="pfPdfRem" /> remover</label></div>` : ''}
+          </div>
+        </div>
+        <div class="report-field">
+          <label>Intercambialidade: pode ser trocado por</label>
+          <div id="pfTrocasBox"></div>
+          <button type="button" onclick="_pfTrocaAdd()" style="background:#fff;border:1.5px dashed var(--neutral-300);color:var(--brand-navy);padding:8px 12px;border-radius:9px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:5px;"><span class="material-symbols-rounded" style="font-size:17px;">add</span>Adicionar sugestão de troca</button>
+          <div style="font-size:11px;color:var(--neutral-500);margin-top:5px;">A troca vale nos dois sentidos: aparece também na ficha do outro produto.</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;padding:12px 18px;border-top:1px solid var(--neutral-100);">
+        <button class="modal-btn modal-btn--secondary" style="flex:0 0 auto;" onclick="_pfFechar()">Cancelar</button>
+        <button class="modal-btn modal-btn--primary" style="flex:0 0 auto;" id="pfSalvar">${p ? 'Salvar alterações' : 'Cadastrar produto'}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(bd);
+  _pfTrocasRender();
+
+  // nome: sugere do catálogo de produtos já usado nos itens padronizados
+  try {
+    db.from('catalogo_produtos').select('descricao,marca,categoria').eq('ativo', true)
+      .order('qtd_uso', { ascending: false }).limit(2000)
+      .then(({ data }) => {
+        window._pfCatalogo = data || [];
+        const dl = document.getElementById('pfDlCatalogo');
+        if (dl) dl.innerHTML = window._pfCatalogo.map(c => `<option value="${_pfEsc(c.descricao)}">${_pfEsc(c.marca || '')}</option>`).join('');
+      });
+  } catch (e) {}
+  document.getElementById('pfNome').addEventListener('change', (ev) => {
+    const c = (window._pfCatalogo || []).find(x => x.descricao === ev.target.value);
+    if (!c) return;
+    const m = document.getElementById('pfMarcaF'), k = document.getElementById('pfCatF');
+    if (m && !m.value && c.marca) m.value = c.marca;
+    if (k && !k.value && c.categoria) k.value = c.categoria;
+  });
+  document.getElementById('pfFoto').addEventListener('change', (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    const prev = document.getElementById('pfFotoPrev');
+    if (f && prev) prev.innerHTML = `<img src="${URL.createObjectURL(f)}" alt="" style="width:100%;height:100%;object-fit:contain;" />`;
+  });
+  document.getElementById('pfSalvar').onclick = () => _pfSalvar(p);
+};
+
+async function _pfSalvar(p) {
+  if (await bloqueioSimulacao('alterar o portfólio')) return;
+  const g = (i) => String(document.getElementById(i)?.value || '').trim();
+  const nome = g('pfNome');
+  if (!nome) { setFlash('warning', 'Digite o nome do produto.'); document.getElementById('pfNome')?.focus(); return; }
+  const dados = {
+    nome: nome.slice(0, 160), marca: g('pfMarcaF') || null, categoria: g('pfCatF') || null,
+    apresentacao: g('pfApres') || null, codigo: g('pfCod') || null, palavras_chave: g('pfPal') || null,
+    descricao: g('pfDesc') || null, indicacoes: g('pfInd') || null, ficha_tecnica: g('pfFicha') || null,
+    modo_uso: g('pfModo') || null, contraindicacoes: g('pfContra') || null,
+  };
+  const fFoto = document.getElementById('pfFoto')?.files?.[0] || null;
+  const fPdf = document.getElementById('pfPdf')?.files?.[0] || null;
+  if (fPdf && (!/pdf$/i.test(fPdf.type || fPdf.name) || fPdf.size > 10 * 1024 * 1024)) { setFlash('warning', 'A ficha técnica precisa ser um PDF de até 10 MB.'); return; }
+  const btn = document.getElementById('pfSalvar');
+  const txtBtn = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+  const enviados = [];
+  let arquivosGravados = false;
+  try {
+    let prodId = p ? p.id : null;
+    if (prodId) {
+      const { data, error } = await db.from('portfolio_produtos').update(dados).eq('id', prodId).select('id');
+      if (error) throw error;
+      if (!data || !data.length) throw new Error('sem permissão para editar este produto');
+    } else {
+      const { data, error } = await db.from('portfolio_produtos').insert(dados).select('id').single();
+      if (error) throw error;
+      prodId = data.id;
+    }
+    const extra = {};
+    const antigos = [];
+    if (fFoto) {
+      let img = fFoto;
+      try { img = await _biComprimirImagem(fFoto); }
+      catch (e) {
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(fFoto.type) || fFoto.size > 10 * 1024 * 1024) throw new Error('não consegui abrir a foto. Use JPG ou PNG.');
+      }
+      const ext = img.type === 'image/png' ? 'png' : img.type === 'image/webp' ? 'webp' : 'jpg';
+      const cam = `${prodId}/foto_${Date.now()}.${ext}`;
+      const { error } = await db.storage.from('portfolio').upload(cam, img, { contentType: img.type, upsert: false });
+      if (error) throw new Error('falha ao enviar a foto: ' + error.message);
+      enviados.push(cam);
+      extra.foto_path = cam;
+      if (p && p.foto_path) antigos.push(p.foto_path);
+    } else if (p && p.foto_path && document.getElementById('pfFotoRem')?.checked) {
+      extra.foto_path = null; antigos.push(p.foto_path);
+    }
+    if (fPdf) {
+      const cam = `${prodId}/ficha_${Date.now()}.pdf`;
+      const { error } = await db.storage.from('portfolio').upload(cam, fPdf, { contentType: 'application/pdf', upsert: false });
+      if (error) throw new Error('falha ao enviar o PDF: ' + error.message);
+      enviados.push(cam);
+      extra.ficha_path = cam;
+      extra.ficha_nome = String(fPdf.name || 'ficha.pdf').replace(/[<>]/g, '').slice(0, 160);
+      if (p && p.ficha_path) antigos.push(p.ficha_path);
+    } else if (p && p.ficha_path && document.getElementById('pfPdfRem')?.checked) {
+      extra.ficha_path = null; extra.ficha_nome = null; antigos.push(p.ficha_path);
+    }
+    if (Object.keys(extra).length) {
+      const { error } = await db.from('portfolio_produtos').update(extra).eq('id', prodId);
+      if (error) throw error;
+    }
+    arquivosGravados = true;
+    if (antigos.length) db.storage.from('portfolio').remove(antigos).catch(() => {});
+
+    // trocas: apaga as que saíram ou mudaram a observação; grava as novas
+    const desejadas = new Map();
+    (window._pfTrocasForm || []).forEach(l => {
+      if (l.outro && l.outro !== prodId) desejadas.set(l.outro, String(l.obs || '').trim().slice(0, 200));
+    });
+    const atuais = (window._pf.trocas || []).filter(t => t.produto_id === prodId || t.substituto_id === prodId);
+    const outroDe = (t) => t.produto_id === prodId ? t.substituto_id : t.produto_id;
+    const apagar = atuais.filter(t => !desejadas.has(outroDe(t)) || desejadas.get(outroDe(t)) !== (t.observacao || '')).map(t => t.id);
+    const mantidas = new Set(atuais.filter(t => !apagar.includes(t.id)).map(outroDe));
+    if (apagar.length) {
+      const { error } = await db.from('portfolio_trocas').delete().in('id', apagar);
+      if (error) throw error;
+    }
+    const novas = [...desejadas].filter(([outro]) => !mantidas.has(outro))
+      .map(([outro, obs]) => ({ produto_id: prodId, substituto_id: outro, observacao: obs || null }));
+    if (novas.length) {
+      const { error } = await db.from('portfolio_trocas').insert(novas);
+      if (error) throw error;
+    }
+    _pfFechar();
+    setFlash('success', p ? 'Produto atualizado.' : 'Produto cadastrado no portfólio.');
+    await _pfCarregar();
+  } catch (e) {
+    if (enviados.length && !arquivosGravados) db.storage.from('portfolio').remove(enviados).catch(() => {});
+    if (btn) { btn.disabled = false; btn.textContent = txtBtn; }
+    setFlash('error', 'Não consegui salvar: ' + (e?.message || e));
+    if (!p) await _pfCarregar();   // se o produto chegou a ser criado, já aparece na lista
+  }
+}
+
+window._pfExcluir = async function(id) {
+  if (!_pfEhAdmin()) return;
+  if (await bloqueioSimulacao('excluir produto do portfólio')) return;
+  const p = (window._pf.lista || []).find(x => x.id === id);
+  if (!p) return;
+  const ok = await showModalConfirmacao({
+    icone: 'delete', iconeCor: 'danger',
+    titulo: 'Excluir este produto?',
+    subtitulo: `${_pfEsc(p.nome)}. Sai do portfólio junto com as sugestões de troca dele. Não dá para desfazer.`,
+    btnConfirmar: 'Sim, excluir', btnCancelar: 'Cancelar',
+  });
+  if (!ok) return;
+  const { data, error } = await db.from('portfolio_produtos').delete().eq('id', id).select('id');
+  if (error || !data || !data.length) { setFlash('error', 'Não consegui excluir: ' + (error?.message || 'sem permissão')); return; }
+  const arqs = [p.foto_path, p.ficha_path].filter(Boolean);
+  if (arqs.length) db.storage.from('portfolio').remove(arqs).catch(() => {});
+  _pfFechar();
+  setFlash('info', 'Produto excluído do portfólio.');
+  _pfCarregar();
+};
 
 function renderCheckin() {
   const user = requireAuth();
@@ -35201,6 +35968,38 @@ window.handleEditarAgendamento = async function(id) {
   }
 };
 
+
+/* 9.32.490: busca por palavra em qualquer <select> longo (instituição no agendamento etc.).
+   Põe um campo de busca acima do select e refaz a lista com o que bate com TODAS as palavras. */
+function _selectComBusca(sel, placeholder) {
+  if (!sel || sel.dataset.busca === '1') return;
+  sel.dataset.busca = '1';
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const todas = [...sel.options].map(o => ({ v: o.value, t: o.textContent }));
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'position:relative;margin-bottom:6px;';
+  wrap.innerHTML = '<span class="material-symbols-rounded" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);font-size:17px;color:var(--neutral-500);pointer-events:none;">search</span>';
+  const inp = document.createElement('input');
+  inp.type = 'text'; inp.autocomplete = 'off';
+  inp.placeholder = placeholder || 'Buscar por palavra...';
+  inp.style.cssText = 'width:100%;padding:9px 10px 9px 34px;border:1.5px solid var(--neutral-300);border-radius:8px;font-family:inherit;font-size:13.5px;background:#fff;';
+  wrap.appendChild(inp);
+  sel.parentNode.insertBefore(wrap, sel);
+  inp.addEventListener('input', () => {
+    // inclui opções que alguém acrescentou depois (ex.: "Nova instituição")
+    [...sel.options].forEach(o => { if (!todas.some(x => x.v === o.value)) todas.push({ v: o.value, t: o.textContent }); });
+    const palavras = norm(inp.value).split(/\s+/).filter(Boolean);
+    const atual = sel.value;
+    const bate = todas.filter(x => !x.v || x.v.startsWith('__') || palavras.every(w => norm(x.t).includes(w)));
+    sel.innerHTML = bate.map(x => `<option value="${String(x.v).replace(/"/g, '&quot;')}">${String(x.t).replace(/</g, '&lt;')}</option>`).join('');
+    const reais = bate.filter(x => x.v && !x.v.startsWith('__'));
+    if (reais.some(x => x.v === atual)) sel.value = atual;
+    else if (palavras.length && reais.length >= 1) sel.value = reais[0].v;
+    else sel.value = '';
+    sel.dispatchEvent(new Event('change'));
+  });
+}
+
 // Modal dedicado — reusa padrão visual dos outros modais do sistema
 function showModalAgendamento({ instituicoes, objetivos, hojeStr, agendamento = null }) {
   return new Promise((resolve) => {
@@ -35288,6 +36087,7 @@ function showModalAgendamento({ instituicoes, objetivos, hojeStr, agendamento = 
       </div>
     `;
     document.body.appendChild(backdrop);
+    _selectComBusca(document.getElementById('agInst'), 'Buscar instituição por palavra...');   // 9.32.490
     const cleanup = () => backdrop.remove();
     document.getElementById('agCancel').onclick = () => { cleanup(); resolve(null); };
 
@@ -38129,6 +38929,7 @@ function renderAdminDrawer() {
     { href: '#/admin/objetivos',          icon: 'flag',           titulo: 'Objetivos',          desc: 'Gerenciar lista de objetivos de visita' },
     { href: '#/admin/itens-padronizados', icon: 'inventory_2',    titulo: 'Itens padronizados', desc: 'Mapear concorrentes e converter vendas' },
     { href: '#/admin/bombas',             icon: 'medical_services', titulo: 'Bombas de infusão', desc: 'Comodato nos hospitais: painel gerencial' },
+    { href: '#/portfolio',                icon: 'menu_book',      titulo: 'Portfólio de produtos', desc: 'Foto, ficha técnica e sugestão de troca' },
     { href: '#/admin/faturamento',        icon: 'paid',           titulo: 'Faturamento',        desc: 'Painel financeiro completo da empresa' },
     { href: '#/admin/roi-equipe',         icon: 'insights',       titulo: 'ROI da Equipe',      desc: 'Ranking de nutris pelo faturamento dos hospitais' },
     { href: '#/admin/mapear-cnpjs',       icon: 'link',           titulo: 'Mapear CNPJs',       desc: 'Vincular hospitais cadastrados ao faturamento' },
@@ -38145,11 +38946,18 @@ function renderAdminDrawer() {
     { href: '#/nutri/profissionais',      icon: 'stethoscope',     titulo: 'Profissionais',  desc: 'Contatos nos hospitais' },
     { href: '#/nutri/itens-padronizados', icon: 'inventory_2',     titulo: 'Itens padronizados', desc: 'Concorrentes nos hospitais que você visita' },
     { href: '#/nutri/bombas',             icon: 'medical_services', titulo: 'Bombas de infusão', desc: 'Bombas em comodato nos seus hospitais' },
+    { href: '#/portfolio',                icon: 'menu_book',       titulo: 'Portfólio de produtos', desc: 'Foto, ficha técnica e sugestão de troca' },
     { href: '#/nutri/indicadores',        icon: 'bar_chart',       titulo: 'Indicadores',    desc: 'Sua produção em números' },
     { href: '#/nutri/performance',        icon: 'insights',        titulo: 'Performance & ROI', desc: 'Faturamento dos hospitais que você visita' },
     { href: '#/logout',                   icon: 'logout',          titulo: 'Sair',           desc: 'Encerrar sessão' },
   ];
-  const items = perfil === 'admin' ? itemsAdmin : itemsNutri;
+  // 9.32.490: a atendente tem o Funil e o Portfólio (antes caía na lista do nutri)
+  const itemsAtendente = [
+    { href: '#/funil',     icon: 'filter_alt', titulo: 'Funil de Vendas',       desc: 'Vendas indicadas por profissionais' },
+    { href: '#/portfolio', icon: 'menu_book',  titulo: 'Portfólio de produtos', desc: 'Foto, ficha técnica e sugestão de troca' },
+    { href: '#/logout',    icon: 'logout',     titulo: 'Sair',                  desc: 'Encerrar sessão' },
+  ];
+  const items = perfil === 'admin' ? itemsAdmin : perfil === 'atendente' ? itemsAtendente : itemsNutri;
 
   return `
     <div class="admin-drawer" id="adminDrawer">
@@ -44119,7 +44927,8 @@ async function _fatCarregarParcial() {
   const comum = await _fatAbrirFatia(pac.comum.id, pac.comum.chave) || {};
   const d = { _parcial: true, meta: comum.meta || null, mensal: comum.mensal || [] };
   const campos = ['clientes_top', 'clientes_lista', 'devolucoes_clientes_top', 'cliente_devolucao_mes',
-                  'produtos_por_cliente', 'cliente_produto_mes', 'clientes_mes'];
+                  'produtos_por_cliente', 'cliente_produto_mes', 'clientes_mes',
+                  'cliente_marca_mes', 'cliente_devolucao_marca_mes'];   // 9.32.490: filtro por marca
   campos.forEach(c => { d[c] = []; });
   const lista = pac.clientes || [];
   for (let i = 0; i < lista.length; i += 8) {        // 8 downloads por vez
@@ -44127,6 +44936,28 @@ async function _fatCarregarParcial() {
     partes.forEach(p => { if (p) campos.forEach(c => { if (p[c]) d[c].push(...p[c]); }); });
   }
   return d;
+}
+
+// 9.32.490: arquivo COMPLETO para quem não é admin (assessor em "Todas as empresas").
+// Fica separado do FAT_DATA parcial: as outras telas continuam com o recorte delas.
+let FAT_DATA_TOTAL = null;
+let _fatTotalPromise = null;
+function _fatCarregarCompleto() {
+  if (FAT_DATA && !FAT_DATA._parcial) return Promise.resolve(FAT_DATA);
+  if (FAT_DATA_TOTAL) return Promise.resolve(FAT_DATA_TOTAL);
+  if (_fatTotalPromise) return _fatTotalPromise;
+  _fatTotalPromise = fetch(FAT_DATA_URL)
+    .then(async (r) => {
+      if (!r.ok) throw new Error('HTTP ' + r.status + ' ao buscar o faturamento');
+      if (typeof DecompressionStream === 'undefined') {
+        throw new Error('Navegador antigo demais para abrir os dados de faturamento. Atualize o navegador.');
+      }
+      const fluxo = (await _fatDecifrar(await r.arrayBuffer())).pipeThrough(new DecompressionStream('gzip'));
+      return JSON.parse(await new Response(fluxo).text());
+    })
+    .then(d => { FAT_DATA_TOTAL = d; return d; })
+    .catch(e => { _fatTotalPromise = null; throw e; });
+  return _fatTotalPromise;
 }
 
 function _fatCarregarDados() {
@@ -54606,6 +55437,7 @@ async function showModalItemPadronizado({ modo = 'cadastro', itemExistente = nul
     const valMarca = ehEdicao ? (itemExistente.marca || '') : '';
     const valCat = ehEdicao ? (itemExistente.categoria || '') : '';
     const valObs = ehEdicao ? (itemExistente.observacao || '') : '';
+    const valPreco = ehEdicao && itemExistente.preco != null ? String(Number(itemExistente.preco).toFixed(2)).replace('.', ',') : '';   // 9.32.490
     const valStatus = ehEdicao ? itemExistente.status : 'padronizado';
     // Sprint 9.32.76: produto NHSC oferecido (só aparece em edição quando status é em_negociacao/convertido)
     const valNhscDesc = ehEdicao ? (itemExistente.convertido_em_descricao || '') : '';
@@ -54695,6 +55527,12 @@ async function showModalItemPadronizado({ modo = 'cadastro', itemExistente = nul
           <div class="report-field">
             <label for="mipObs">Observações <span style="color:var(--neutral-400);font-weight:normal;">(opcional)</span></label>
             <textarea id="mipObs" rows="2" placeholder="Ex: Volume mensal ~200kg, comprador Sr. José" style="width:100%;padding:10px 12px;border:1.5px solid var(--neutral-200);border-radius:10px;font-size:14px;font-family:inherit;resize:vertical;">${escAttr(valObs)}</textarea>
+          </div>
+
+          <div class="report-field">
+            <label for="mipPreco">Preço pago por esta instituição <span style="color:var(--neutral-400);font-weight:normal;">(R$, opcional)</span></label>
+            <input id="mipPreco" type="text" inputmode="decimal" value="${escAttr(valPreco)}" placeholder="Ex.: 12,50" style="width:100%;padding:10px 12px;border:1.5px solid var(--neutral-200);border-radius:10px;font-size:14px;font-family:inherit;" />
+            <div style="font-size:11px;color:var(--neutral-500);margin-top:4px;">Cada instituição pode pagar um preço diferente pelo mesmo produto.</div>
           </div>
 
           <!-- Sprint 9.32.124: toggle "produto da nossa empresa" -->
@@ -54864,6 +55702,9 @@ async function showModalItemPadronizado({ modo = 'cadastro', itemExistente = nul
       const marca = inputMarca.value.trim();
       const cat = inputCat.value.trim();
       const obs = backdrop.querySelector('#mipObs').value.trim();
+      const precoTxt = String(backdrop.querySelector('#mipPreco')?.value || '').trim().replace(/[R$\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+      const preco = precoTxt ? Number(precoTxt) : null;
+      if (precoTxt && (!isFinite(preco) || preco < 0)) { setFlash('warning', 'Preço inválido. Use só números, ex.: 12,50'); return; }
       const statusRadio = backdrop.querySelector('input[name="mipStatus"]:checked');
       const status = statusRadio ? statusRadio.value : 'padronizado';
       // Sprint 9.32.76: campos NHSC (só preenchidos quando status é em_negociacao/convertido)
@@ -54885,6 +55726,7 @@ async function showModalItemPadronizado({ modo = 'cadastro', itemExistente = nul
         marca: marca,
         categoria: cat || null,
         observacao: obs || null,
+        preco: preco != null ? Math.round(preco * 100) / 100 : null,   // 9.32.490
         status,
         eh_propria: ehPropria,
         origem: origemSelecionada,
@@ -55001,6 +55843,7 @@ window.handleEditarItemPadronizado = async function(id) {
       marca: novos.marca,
       categoria: novos.categoria,
       observacao: novos.observacao,
+      preco: novos.preco,   // 9.32.490
       status: novos.status,
       origem: novos.origem,
       eh_propria: novos.eh_propria, // Sprint 9.32.124
@@ -55055,6 +55898,33 @@ window.handleExcluirItemPadronizado = async function(id) {
     if (typeof window._reloadItensPadronizados === 'function') window._reloadItensPadronizados();
   } catch (err) {
     setFlash('danger', 'Erro ao excluir: ' + err.message);
+  }
+};
+
+// 9.32.490: pedido da Paula. A instituição deixou de usar o item: ele sai da lista.
+// Fica registrado no histórico de auditoria (log), como a exclusão.
+window.handleDespadronizarItem = async function(id) {
+  if (await bloqueioSimulacao('despadronizar item')) return;
+  const item0 = (window._ipItens || []).find(i => String(i.id) === String(id));
+  const ok = await showModalConfirmacao({
+    icone: 'block', iconeCor: 'danger',
+    titulo: 'Marcar como despadronizado?',
+    subtitulo: `${item0 ? String(item0.descricao_produto || '').replace(/</g, '&lt;') + ' · ' + String(item0.instituicoes?.nome || '').replace(/</g, '&lt;') + '. ' : ''}A instituição deixou de usar este item: ele sai da lista. Fica registrado no histórico.`,
+    btnConfirmar: 'Sim, despadronizado', btnCancelar: 'Cancelar',
+  });
+  if (!ok) return;
+  try {
+    const { data: item, error } = await db.from('itens_padronizados').select('*').eq('id', id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!item) return;
+    const { data: apagou, error: delErr } = await db.from('itens_padronizados').delete().eq('id', id).select('id');
+    if (delErr) throw new Error(delErr.message);
+    if (!apagou || !apagou.length) throw new Error('Você não tem permissão para remover este item. Peça ao administrador.');
+    await registrarLogItem({ itemId: null, instituicaoId: item.instituicao_id, acao: 'excluiu', dadosAntes: { ...item, motivo: 'despadronizado' } });
+    setFlash('info', 'Item marcado como despadronizado.');
+    if (typeof window._reloadItensPadronizados === 'function') window._reloadItensPadronizados();
+  } catch (err) {
+    setFlash('danger', 'Não consegui remover: ' + err.message);
   }
 };
 
@@ -57751,17 +58621,22 @@ function _ipCarCardHtml(it, colVisual) {
   if (it.observacao) {
     detalhes += `<div class="ipc-row"><span class="lbl">Obs</span><span style="font-style:italic;">${it.observacao.replace(/</g,'&lt;')}</span></div>`;
   }
+  if (it.preco != null) {   // 9.32.490
+    detalhes += `<div class="ipc-row"><span class="lbl">Preço</span><span><b>${Number(it.preco).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</b></span></div>`;
+  }
 
   // Ações inline (depende do status atual)
   // Sprint 9.32.129: produto nosso (eh_propria=true) NÃO tem botão "Negociar" — só edita
   let acoesInline = '';
+  const _btnDespad = `<button class="ipc-btn-act ipc-btn-cancel" onclick="event.stopPropagation();handleDespadronizarItem('${it.id}')" title="A instituição deixou de usar este item">Despadronizado</button>`;   // 9.32.490
   if (it.status === 'padronizado') {
     if (it.eh_propria === true) {
-      acoesInline = `<button class="ipc-btn-act ipc-btn-edit" onclick="event.stopPropagation();handleEditarItemPadronizado('${it.id}')">Editar</button>`;
+      acoesInline = `<button class="ipc-btn-act ipc-btn-edit" onclick="event.stopPropagation();handleEditarItemPadronizado('${it.id}')">Editar</button>${_btnDespad}`;
     } else {
       acoesInline = `
         <button class="ipc-btn-act ipc-btn-neg" onclick="event.stopPropagation();handleAssumirConversao('${it.id}')">↪ Negociar</button>
         <button class="ipc-btn-act ipc-btn-edit" onclick="event.stopPropagation();handleEditarItemPadronizado('${it.id}')">Editar</button>
+        ${_btnDespad}
       `;
     }
   } else if (it.status === 'em_negociacao') {
@@ -57869,6 +58744,7 @@ window.ipCarAcoes = function(itemId, colAtual) {
     opcoes.push({ id: 'converter', label: 'Marcar como convertido', cor: 'var(--status-success)', acao: () => handleMudarStatusItem(itemId, 'convertido') });
   }
   opcoes.push({ id: 'editar', label: 'Editar item', cor: 'var(--brand-navy)', acao: () => handleEditarItemPadronizado(itemId) });
+  opcoes.push({ id: 'despadronizar', label: 'Despadronizado (a instituição deixou de usar)', cor: 'var(--status-danger)', acao: () => handleDespadronizarItem(itemId) });   // 9.32.490
 
   // Salva referência das ações pra dispatch
   window._ipCarAcoesMap = {};
@@ -59990,6 +60866,7 @@ function showModalAgendamentoAdmin({ profissionais, instituicoes, objetivos, hoj
       </div>
     `;
     document.body.appendChild(backdrop);
+    _selectComBusca(document.getElementById('agAdmInst'), 'Buscar instituição por palavra...');   // 9.32.490
     const cleanup = () => backdrop.remove();
     document.getElementById('agAdmCancel').onclick = () => { cleanup(); resolve(null); };
 
@@ -63791,6 +64668,7 @@ function funilKpis(linhas) {
 // Menu lateral exclusivo da atendente — só o que ela realmente usa.
 const FUNIL_NAV_ATENDENTE = [
   { id: 'funil', href: '#/funil', icon: 'filter_alt', label: 'Funil de Vendas' },
+  { id: 'portfolio', href: '#/portfolio', icon: 'menu_book', label: 'Portfólio de produtos' },   // 9.32.490
 ];
 function renderFunilAtendente() {
   const user = requireAtendente();
