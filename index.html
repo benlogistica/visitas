@@ -8418,7 +8418,7 @@ mark.search-hl {
 const CONFIG = {
   SUPABASE_URL: 'https://qrlnbtxscjrmnpfjbtvv.supabase.co',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFybG5idHhzY2pybW5wZmpidHZ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1NjM5MTksImV4cCI6MjA5MjEzOTkxOX0.1NWzT79-2agX9WO8qkJAk9dnpvmyaKLD9zRjKOBaDUE',
-  APP_VERSION: '1.0.0-alpha.sprint9.32.492-recolher-avisos',
+  APP_VERSION: '1.0.0-alpha.sprint9.32.493-performance-mes-vigente',
   APP_NAME: 'B&N Logística',
   GPS_RADIUS_METERS: 500,
   MARGIN_TIME_MINUTES: 90,
@@ -27534,6 +27534,17 @@ async function _perfCalcular({ userId, periodo }) {
     return p;
   });
 
+  // 9.32.493: lista do "esfriando", independente do período escolhido na tela
+  const _ultPorInst = {};
+  visitas.forEach(v => {
+    const inst = v.instituicoes;
+    if (!inst) return;
+    const d = _dataReal(v);
+    if (!_ultPorInst[inst.id] || d > _ultPorInst[inst.id].ultima_visita) _ultPorInst[inst.id] = { nome: inst.nome, ultima_visita: d };
+  });
+  const _seisMesesAtras = Date.now() - 183 * 86400000;
+  const esfriando = Object.values(_ultPorInst).filter(x => x.ultima_visita.getTime() >= _seisMesesAtras);
+
   // 9.32.487: conta que tem outro responsável aparece, mas não soma no total dele
   const _resp = await _contasResponsaveis();
   if (_resp) rows.forEach(r => {
@@ -27606,6 +27617,7 @@ async function _perfCalcular({ userId, periodo }) {
     unidadeDivisor, // Sprint 9.32.22: 'mês' ou 'dia'
     rows,
     oportunidades,
+    esfriando,   // 9.32.493
     // 9.32.490
     escopo: _escopo,
     marca: _marcaG,
@@ -27828,7 +27840,7 @@ window._perfRecalcular = async function() {
   window._perfMarcaFiltro = 'Todas';
   window._perfBuscaProd = '';
   _perfRender();
-  const state = await _perfCalcular({ userId: user.id, periodo: window._perfPeriodo || '6m' });
+  const state = await _perfCalcular({ userId: user.id, periodo: window._perfPeriodo || 'mes' });
   if (tk !== window._perfTk) return;   // o usuário já trocou de novo
   window._perfState = state;
   _perfRender();
@@ -28074,7 +28086,7 @@ function _perfRender() {
   // Mesma lógica do painel do admin, agora na mão do próprio visitador.
   const _agoraP = Date.now();
   const _limiteEsfriar = 30 * 24 * 60 * 60 * 1000;
-  const esfriandoNutri = (rows || [])
+  const esfriandoNutri = (state.esfriando || rows || [])   // 9.32.493: não depende do período
     .filter(r => r.ultima_visita && (_agoraP - new Date(r.ultima_visita).getTime()) > _limiteEsfriar)
     .sort((a, b) => new Date(a.ultima_visita) - new Date(b.ultima_visita))
     .slice(0, 12);
@@ -28485,7 +28497,7 @@ function _perfLabelMes(ym) {
 // um lugar só pra corrigir.
 const _DF_CTX = {
   perf: {
-    getPeriodo: () => String(window._perfPeriodo || '6m'),
+    getPeriodo: () => String(window._perfPeriodo || 'mes'),
     aplicar:    (p) => _perfTrocarPeriodo(p),
     getEscopo:  () => window._perfAnoEscopo,
     setEscopo:  (v) => { window._perfAnoEscopo = v; },
@@ -28571,7 +28583,7 @@ window._dfSincronizar = function(ctx, periodo) {
 };
 
 function _perfFiltroDatasHtml(compacto = false) {
-  const p = String(window._perfPeriodo || '6m');
+  const p = String(window._perfPeriodo || 'mes');
   const anos = [...new Set(_perfMesesDisponiveis().map(m => m.slice(0, 4)))].sort().reverse();
   // Sprint 9.32.388: o ano escolhido vira ESCOPO — o dropdown de mês passa a listar
   // só os meses daquele ano (antes despejava todos os 19 meses de uma vez).
@@ -28841,7 +28853,7 @@ function renderNutriPerformanceFallback() {
   const user = requireAuth();
   if (!user) return '<div class="splash"><div class="splash__spinner"></div></div>';
 
-  const periodo = window._perfPeriodo || '6m';
+  const periodo = window._perfPeriodo || 'mes';
   window._perfPeriodo = periodo;
 
   // Sprint 9.32.25: agora renderiza de verdade no mobile (acordeão da Sprint 9.32.24)
@@ -28895,7 +28907,7 @@ function renderNutriPerformanceDesktop() {
   const user = requireAuth();
   if (!user) return '<div class="splash"><div class="splash__spinner"></div></div>';
 
-  const periodo = window._perfPeriodo || '6m';
+  const periodo = window._perfPeriodo || 'mes';
   window._perfPeriodo = periodo;
 
   setTimeout(async () => {
