@@ -8418,7 +8418,7 @@ mark.search-hl {
 const CONFIG = {
   SUPABASE_URL: 'https://qrlnbtxscjrmnpfjbtvv.supabase.co',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFybG5idHhzY2pybW5wZmpidHZ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1NjM5MTksImV4cCI6MjA5MjEzOTkxOX0.1NWzT79-2agX9WO8qkJAk9dnpvmyaKLD9zRjKOBaDUE',
-  APP_VERSION: '1.0.0-alpha.sprint9.32.490-pacote-paula',
+  APP_VERSION: '1.0.0-alpha.sprint9.32.491-busca-performance',
   APP_NAME: 'B&N Logística',
   GPS_RADIUS_METERS: 500,
   MARGIN_TIME_MINUTES: 90,
@@ -27988,27 +27988,11 @@ function _perfRender() {
       const sidebarHtml = `
         <div style="border-right:1px solid var(--neutral-200);background:var(--neutral-0);">
           <div style="padding:12px 14px;font-size:10.5px;color:var(--neutral-500);background:var(--neutral-50,#F5F6FA);font-weight:700;text-transform:uppercase;letter-spacing:0.5px;border-bottom:1px solid var(--neutral-200);">
-            ${state.escopo === 'todas' ? 'Empresas' : 'Hospitais'} (${_perfListaFiltrada(rows).length}${window._perfBuscaLista ? ' de ' + rows.length : ''})
+            ${state.escopo === 'todas' ? 'Empresas' : 'Hospitais'} (<span id="perfListaCount">${_perfContagemLista(rows)}</span>)
           </div>
           ${_perfCampoBuscaHtml()}
           <div id="perfSidebar" style="max-height:520px;overflow-y:auto;">
-            ${_perfListaFiltrada(rows).length === 0 ? '<div style="padding:24px 14px;text-align:center;color:var(--neutral-500);font-size:12px;">Nenhum hospital encontrado.</div>' : ''}
-            ${_perfListaFiltrada(rows).map(({ r, idx }) => {
-              const ativo = idx === window._perfSelectedIdx;
-              const labelFat = r.contaDe ? 'conta de ' + nomeCurto(r.contaDe).replace(/</g, '&lt;') : r.temMatch ? _perfFmtMoeda(r.faturamento) : 'sem CNPJ';
-              return `
-                <div onclick="window._perfSelecionarHospital(${idx})"
-                     style="padding:12px 14px;border-bottom:1px solid var(--neutral-100);cursor:pointer;transition:background 120ms;${ativo ? 'background:rgba(29,78,216,0.08);border-left:3px solid var(--brand-navy);padding-left:11px;' : 'border-left:3px solid transparent;'}"
-                     onmouseover="${ativo ? '' : "this.style.background='var(--neutral-50,#F5F6FA)'"}"
-                     onmouseout="${ativo ? '' : "this.style.background=''"}">
-                  <div style="font-family:var(--font-display);font-weight:700;color:${ativo ? 'var(--brand-navy)' : 'var(--brand-navy)'};font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${(r.nome || '').replace(/</g,'&lt;')}</div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--neutral-500);margin-top:3px;gap:8px;">
-                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;">${(r.cidade || '—').replace(/</g,'&lt;')} · ${_perfVisLbl(r)}${r.tentativas > 0 ? ` · ${r.tentativas} tentativa${r.tentativas === 1 ? '' : 's'}` : ''}</span>
-                    <span style="font-family:var(--font-mono);font-weight:${r.temMatch ? '700' : '400'};color:${r.temMatch ? 'var(--brand-navy)' : 'var(--neutral-400)'};font-style:${r.temMatch ? 'normal' : 'italic'};font-size:11.5px;flex-shrink:0;">${labelFat}</span>
-                  </div>
-                </div>
-              `;
-            }).join('')}
+            ${_perfItensHtml(rows, true)}
           </div>
         </div>
       `;
@@ -28026,30 +28010,11 @@ function _perfRender() {
       // Header da lista
       const headerLista = `
         <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;padding:0 2px;">
-          <div style="font-size:10.5px;color:var(--neutral-500);font-weight:700;text-transform:uppercase;letter-spacing:0.4px;">${state.escopo === 'todas' ? 'Empresas' : 'Hospitais'} (${rows.length})</div>
+          <div style="font-size:10.5px;color:var(--neutral-500);font-weight:700;text-transform:uppercase;letter-spacing:0.4px;">${state.escopo === 'todas' ? 'Empresas' : 'Hospitais'} (<span id="perfListaCount">${_perfContagemLista(rows)}</span>)</div>
           <div style="font-size:10px;color:var(--neutral-400);">toca pra expandir</div>
         </div>
       `;
-      const cardsHtml = _perfCampoBuscaHtml() +
-        (_perfListaFiltrada(rows).length === 0 ? '<div style="padding:24px;text-align:center;color:var(--neutral-500);font-size:12.5px;">Nenhum hospital encontrado.</div>' : '') +
-        _perfListaFiltrada(rows).map(({ r, idx }) => {
-        const aberto = idx === window._perfSelectedIdx;
-        const labelFat = r.contaDe ? `<span style="color:var(--neutral-400);font-size:11px;">conta de ${nomeCurto(r.contaDe).replace(/</g, '&lt;')}</span>` : r.temMatch ? _perfFmtMoeda(r.faturamento) : '<span style="color:var(--neutral-400);font-style:italic;font-size:11px;">sem CNPJ</span>';
-        return `
-          <div style="border:1px solid ${aberto ? 'var(--brand-navy)' : 'var(--neutral-200)'};border-radius:12px;margin-bottom:8px;background:var(--neutral-0);overflow:hidden;${aberto ? 'background:rgba(29,78,216,0.04);' : ''}">
-            <div onclick="window._perfSelecionarHospital(${idx})"
-                 style="padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;">
-              <div style="min-width:0;flex:1;">
-                <div style="font-family:var(--font-display);font-weight:700;color:var(--brand-navy);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${(r.nome || '').replace(/</g,'&lt;')}</div>
-                <div style="font-size:11px;color:var(--neutral-500);margin-top:2px;">${(r.cidade || '—').replace(/</g,'&lt;')} · ${_perfVisLbl(r)}${r.tentativas > 0 ? ` · <span style="color:var(--status-warning);font-weight:600;">${r.tentativas} tentativa${r.tentativas === 1 ? '' : 's'}</span>` : ''}${r.temMatch ? ` · ${r.qtd_notas} notas` : ''}</div>
-              </div>
-              <div style="font-family:var(--font-mono);font-weight:700;font-size:12.5px;color:var(--brand-navy);flex-shrink:0;">${labelFat}</div>
-              <span style="color:${aberto ? 'var(--brand-navy)' : 'var(--neutral-400)'};font-size:11px;font-weight:700;flex-shrink:0;transition:transform 200ms;${aberto ? 'transform:rotate(180deg);' : ''}">▾</span>
-            </div>
-            ${aberto ? `<div id="perfDetalhe" style="border-top:1px solid var(--neutral-100);background:var(--neutral-0);padding:14px;"></div>` : ''}
-          </div>
-        `;
-      }).join('');
+      const cardsHtml = _perfCampoBuscaHtml() + '<div id="perfListaItens">' + _perfItensHtml(rows, false) + '</div>';   // 9.32.491
       conteudoHtml = headerLista + cardsHtml;
     }
   }
@@ -28273,7 +28238,7 @@ function _perfRenderDetalhe() {
       </div>
       ${chipsMarcaHtml}
       ${buscaProdHtml}
-      <div style="display:flex;flex-direction:column;gap:3px;">
+      <div id="perfProdLista" style="display:flex;flex-direction:column;gap:3px;">
         ${produtosVisiveis.map(({ p: prod, rank }) => `
           <div style="display:flex;align-items:center;gap:8px;background:var(--neutral-0);border:1px solid var(--neutral-200);border-radius:6px;padding:5px 8px;font-size:${isDeskPerfDet ? '12px' : '11px'};">
             <span style="display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:18px;background:var(--neutral-100);color:var(--neutral-700);border-radius:4px;font-size:9.5px;font-weight:700;font-family:var(--font-mono);flex-shrink:0;">#${rank}</span>
@@ -28299,35 +28264,89 @@ function _perfRenderDetalhe() {
   det.innerHTML = headerHtml + avisoNaoVis + avisoConta + kpisDetHtml + itensHtml;
 }
 
-// Sprint 9.32.401: filtro dentro da lista de hospitais.
-// Era isso que o time pedia: "uma forma de filtrar cada um dos nossos clientes".
-// Com 73 hospitais na lista, rolar até achar é inviável — e usar a lupa global
-// tirava a pessoa da tela.
-window._perfFiltrarLista = function(termo) {
-  window._perfBuscaLista = (termo || '').trim().toLowerCase();
-  _perfRender();
-  // devolve o foco pro campo (o render recria o DOM)
-  setTimeout(() => {
-    const el = document.getElementById('perfBuscaLista');
-    if (el) {
-      el.focus();
-      const v = el.value;
-      el.value = '';
-      el.value = v;   // cursor no fim
+// 9.32.491: itens da lista de hospitais (desktop = barra lateral, celular = cartões).
+// Separado do _perfRender para a busca trocar SÓ a lista: o campo não é recriado,
+// então o teclado do celular não fecha a cada letra.
+function _perfItensHtml(rows, desk) {
+  const lista = _perfListaFiltrada(rows);
+  if (!lista.length) {
+    return desk
+      ? '<div style="padding:24px 14px;text-align:center;color:var(--neutral-500);font-size:12px;">Nenhum hospital encontrado.</div>'
+      : '<div style="padding:24px;text-align:center;color:var(--neutral-500);font-size:12.5px;">Nenhum hospital encontrado.</div>';
+  }
+  return lista.map(({ r, idx }) => {
+    if (desk) {
+              const ativo = idx === window._perfSelectedIdx;
+              const labelFat = r.contaDe ? 'conta de ' + nomeCurto(r.contaDe).replace(/</g, '&lt;') : r.temMatch ? _perfFmtMoeda(r.faturamento) : 'sem CNPJ';
+              return `
+                <div onclick="window._perfSelecionarHospital(${idx})"
+                     style="padding:12px 14px;border-bottom:1px solid var(--neutral-100);cursor:pointer;transition:background 120ms;${ativo ? 'background:rgba(29,78,216,0.08);border-left:3px solid var(--brand-navy);padding-left:11px;' : 'border-left:3px solid transparent;'}"
+                     onmouseover="${ativo ? '' : "this.style.background='var(--neutral-50,#F5F6FA)'"}"
+                     onmouseout="${ativo ? '' : "this.style.background=''"}">
+                  <div style="font-family:var(--font-display);font-weight:700;color:${ativo ? 'var(--brand-navy)' : 'var(--brand-navy)'};font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${(r.nome || '').replace(/</g,'&lt;')}</div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--neutral-500);margin-top:3px;gap:8px;">
+                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;">${(r.cidade || '—').replace(/</g,'&lt;')} · ${_perfVisLbl(r)}${r.tentativas > 0 ? ` · ${r.tentativas} tentativa${r.tentativas === 1 ? '' : 's'}` : ''}</span>
+                    <span style="font-family:var(--font-mono);font-weight:${r.temMatch ? '700' : '400'};color:${r.temMatch ? 'var(--brand-navy)' : 'var(--neutral-400)'};font-style:${r.temMatch ? 'normal' : 'italic'};font-size:11.5px;flex-shrink:0;">${labelFat}</span>
+                  </div>
+                </div>
+              `;
     }
-  }, 0);
+        const aberto = idx === window._perfSelectedIdx;
+        const labelFat = r.contaDe ? `<span style="color:var(--neutral-400);font-size:11px;">conta de ${nomeCurto(r.contaDe).replace(/</g, '&lt;')}</span>` : r.temMatch ? _perfFmtMoeda(r.faturamento) : '<span style="color:var(--neutral-400);font-style:italic;font-size:11px;">sem CNPJ</span>';
+        return `
+          <div style="border:1px solid ${aberto ? 'var(--brand-navy)' : 'var(--neutral-200)'};border-radius:12px;margin-bottom:8px;background:var(--neutral-0);overflow:hidden;${aberto ? 'background:rgba(29,78,216,0.04);' : ''}">
+            <div onclick="window._perfSelecionarHospital(${idx})"
+                 style="padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;">
+              <div style="min-width:0;flex:1;">
+                <div style="font-family:var(--font-display);font-weight:700;color:var(--brand-navy);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${(r.nome || '').replace(/</g,'&lt;')}</div>
+                <div style="font-size:11px;color:var(--neutral-500);margin-top:2px;">${(r.cidade || '—').replace(/</g,'&lt;')} · ${_perfVisLbl(r)}${r.tentativas > 0 ? ` · <span style="color:var(--status-warning);font-weight:600;">${r.tentativas} tentativa${r.tentativas === 1 ? '' : 's'}</span>` : ''}${r.temMatch ? ` · ${r.qtd_notas} notas` : ''}</div>
+              </div>
+              <div style="font-family:var(--font-mono);font-weight:700;font-size:12.5px;color:var(--brand-navy);flex-shrink:0;">${labelFat}</div>
+              <span style="color:${aberto ? 'var(--brand-navy)' : 'var(--neutral-400)'};font-size:11px;font-weight:700;flex-shrink:0;transition:transform 200ms;${aberto ? 'transform:rotate(180deg);' : ''}">▾</span>
+            </div>
+            ${aberto ? `<div id="perfDetalhe" style="border-top:1px solid var(--neutral-100);background:var(--neutral-0);padding:14px;"></div>` : ''}
+          </div>
+        `;
+  }).join('');
+}
+function _perfContagemLista(rows) {
+  const n = _perfListaFiltrada(rows).length;
+  return `${n}${window._perfBuscaLista ? ' de ' + rows.length : ''}`;
+}
+
+// Sprint 9.32.401: filtro dentro da lista de hospitais.
+// 9.32.491: troca só a lista (antes redesenhava a tela inteira a cada letra).
+window._perfFiltrarLista = function(termo) {
+  window._perfBuscaLista = String(termo || '').trim();
+  const rows = window._perfRows || [];
+  const desk = document.getElementById('perfSidebar');
+  const alvo = desk || document.getElementById('perfListaItens');
+  if (!alvo) { _perfRender(); return; }
+  alvo.innerHTML = _perfItensHtml(rows, !!desk);
+  const c = document.getElementById('perfListaCount');
+  if (c) c.textContent = _perfContagemLista(rows);
+  if (!desk && document.getElementById('perfDetalhe')) _perfRenderDetalhe();   // cartão aberto no celular
 };
 
 function _perfListaFiltrada(rows) {
-  const t = window._perfBuscaLista || '';
+  const t = String(window._perfBuscaLista || '').trim();
   const comIdx = rows.map((r, idx) => ({ r, idx }));   // preserva o índice ORIGINAL
   if (!t) return comIdx;
-  return comIdx.filter(({ r }) =>
-    String(r.nome || '').toLowerCase().includes(t) ||
-    String(r.cidade || '').toLowerCase().includes(t) ||
-    String(r.clienteFantasia || '').toLowerCase().includes(t) ||   // 9.32.490
-    (t.replace(/\D/g, '').length >= 4 && String(r.cnpjNorm || '').includes(t.replace(/\D/g, '')))
-  );
+  const norm = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const pal = norm(t).split(/\s+/).filter(Boolean);
+  const dig = t.replace(/\D/g, '');
+  const achou = comIdx.filter(({ r }) => {
+    if (dig.length >= 4 && String(r.cnpjNorm || '').includes(dig)) return true;
+    const alvo = norm(r.nome) + ' ' + norm(r.cidade);
+    return pal.every(w => alvo.includes(w));
+  });
+  // quem tem palavra COMEÇANDO com o que foi digitado vem antes
+  // (ex.: "ana" mostra Hospital Santa Ana antes de Vila Mariana)
+  const comeca = (r) => {
+    const ps = norm(r.nome).split(/[^a-z0-9]+/);
+    return pal.every(w => ps.some(x => x.startsWith(w))) ? 0 : 1;
+  };
+  return achou.sort((a, b) => comeca(a.r) - comeca(b.r));
 }
 
 function _perfCampoBuscaHtml() {
@@ -28359,11 +28378,24 @@ window._perfSelecionarHospital = function(idx) {
 // 9.32.490: busca de produto dentro do hospital aberto
 window._perfFiltrarProd = function(t) {
   window._perfBuscaProd = t || '';
-  _perfRenderDetalhe();
-  setTimeout(() => {
-    const el = document.getElementById('perfBuscaProd');
-    if (el) { el.focus(); const v = el.value; el.value = ''; el.value = v; }
-  }, 0);
+  const det = document.getElementById('perfDetalhe');
+  const lista = document.getElementById('perfProdLista');
+  if (!det || !lista) { _perfRenderDetalhe(); return; }
+  // 9.32.491: monta o detalhe fora da tela e troca SÓ a lista de produtos.
+  // O campo de busca continua o mesmo, então o teclado do celular não fecha.
+  const tmp = document.createElement('div');
+  tmp.style.display = 'none';
+  det.id = 'perfDetalheAtivo';
+  tmp.id = 'perfDetalhe';
+  document.body.appendChild(tmp);
+  try {
+    _perfRenderDetalhe();
+    const nova = tmp.querySelector('#perfProdLista');
+    if (nova) lista.innerHTML = nova.innerHTML;
+  } finally {
+    tmp.remove();
+    det.id = 'perfDetalhe';
+  }
 };
 
 // Sprint 9.32.23: troca Top N (substitui versão anterior)
