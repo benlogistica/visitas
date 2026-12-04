@@ -8418,7 +8418,7 @@ mark.search-hl {
 const CONFIG = {
   SUPABASE_URL: 'https://qrlnbtxscjrmnpfjbtvv.supabase.co',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFybG5idHhzY2pybW5wZmpidHZ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1NjM5MTksImV4cCI6MjA5MjEzOTkxOX0.1NWzT79-2agX9WO8qkJAk9dnpvmyaKLD9zRjKOBaDUE',
-  APP_VERSION: '1.0.0-alpha.sprint9.32.498-grafico-media',
+  APP_VERSION: '1.0.0-alpha.sprint9.32.499-grafico-balao-vendedor',
   APP_NAME: 'B&N Logística',
   GPS_RADIUS_METERS: 500,
   MARGIN_TIME_MINUTES: 90,
@@ -15662,7 +15662,12 @@ function renderGraficoVisitasTemporal() {
     if (!v.checkin_timestamp || v.visita_realizada !== true) return;
     const d = new Date(v.checkin_timestamp);
     for (const b of buckets) {
-      if (d >= b.inicio && d < b.fim) { b.count++; break; }
+      if (d >= b.inicio && d < b.fim) {
+        b.count++;
+        b.porNutri = b.porNutri || {};
+        b.porNutri[v.nutricionista_id] = (b.porNutri[v.nutricionista_id] || 0) + 1;
+        break;
+      }
     }
   });
   if (gran === 'mes') {   // meses antes da primeira visita não entram
@@ -15761,7 +15766,7 @@ function renderGraficoVisitasTemporal() {
 
   // === SVG compacto com BARRAS — Sprint 9.32.119: viewBox proporcional pro desktop, sem distorcer fontes ===
   // 9.32.495: metade da altura no computador (no celular a largura já é pequena)
-  const W = 1200, H = isDesktop() ? 200 : 320, padL = 60, padR = 30, padT = 28, padB = 36;
+  const W = 1200, H = isDesktop() ? 160 : 320, padL = 60, padR = 30, padT = 28, padB = 36;   // 9.32.499: -20%
   const maxData = Math.max(...buckets.map(b => b.count), 1);
   const max = Math.max(maxData, metaEfetiva); // a meta fica sempre visível
   const chartW = W - padL - padR, chartH = H - padT - padB;
@@ -15801,7 +15806,7 @@ function renderGraficoVisitasTemporal() {
             font-family="Inter, sans-serif">${b.count}</text>` : '';
 
     return `
-      <g class="dsd-bar-grp" data-count="${b.count}" data-label="${b.label.replace(/"/g,'&quot;')}" data-meta="${b.meta}" data-parcial="${b.atual ? '1' : '0'}" data-fds="${b.fds ? '1' : '0'}" style="cursor:pointer;">
+      <g class="dsd-bar-grp" data-idx="${i}" data-count="${b.count}" data-label="${b.label.replace(/"/g,'&quot;')}" data-meta="${b.meta}" data-parcial="${b.atual ? '1' : '0'}" data-fds="${b.fds ? '1' : '0'}" style="cursor:pointer;">
         <rect x="${x - 0.5}" y="${padT}" width="${barW + 1}" height="${chartH}" fill="transparent"/>
         <rect x="${xb}" y="${y}" width="${larg}" height="${h}" fill="${corBarra(b)}" rx="2" class="dsd-bar"${b.atual ? ' fill-opacity="0.78"' : ''}/>
         ${rotulo}
@@ -15879,17 +15884,12 @@ function renderGraficoVisitasTemporal() {
          papinha. O grafico ganha rolagem horizontal PROPRIA, so ele desliza,
          o resto da pagina fica parado. No desktop nada muda: cabe inteiro. -->
     <div data-rolax style="position:relative;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;">
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${buckets.length > 14 ? Math.max(560, buckets.length * 30) + 'px' : '100%'};height:auto;max-height:${isDesktop() ? 230 : 340}px;display:block;">
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${buckets.length > 14 ? Math.max(560, buckets.length * 30) + 'px' : '100%'};height:auto;max-height:${isDesktop() ? 185 : 340}px;display:block;">
         ${gridLines}
         ${bars}
         ${metaLine}
         ${labels}
       </svg>
-      <div id="dsdSemanaTooltip" style="position:absolute;display:none;background:var(--brand-navy);color:#fff;padding:6px 10px;border-radius:6px;font-size:11px;font-family:'Inter',sans-serif;pointer-events:none;white-space:nowrap;z-index:10;box-shadow:0 4px 12px rgba(10,31,92,0.3);transform:translate(-50%, -100%);margin-top:-6px;">
-        <div style="font-family:'JetBrains Mono',monospace;font-weight:700;font-size:12px;" id="dsdSemanaTooltipCount">—</div>
-        <div style="font-size:10px;opacity:0.85;margin-top:1px;" id="dsdSemanaTooltipLabel">—</div>
-        <div style="font-size:10px;opacity:0.85;margin-top:1px;" id="dsdSemanaTooltipMeta">—</div>
-      </div>
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:8px;padding-top:8px;border-top:0.5px solid var(--neutral-100);font-size:11px;color:var(--neutral-600);flex-wrap:wrap;">
       ${metaAtiva ? `<span><strong style="color:#3B6D11;">${diasComMeta} de ${baseComparacao.length} ${rotuloBase}</strong> na meta${diasAbaixo > 0 ? ` · <strong style="color:#854F0B;">${diasAbaixo} abaixo</strong>` : ''}</span>` : ''}
@@ -15900,37 +15900,50 @@ function renderGraficoVisitasTemporal() {
     </div>
   `;
 
-  // Tooltips das barras
-  const tooltip = document.getElementById('dsdSemanaTooltip');
-  const tooltipCount = document.getElementById('dsdSemanaTooltipCount');
-  const tooltipLabel = document.getElementById('dsdSemanaTooltipLabel');
-  const tooltipMeta = document.getElementById('dsdSemanaTooltipMeta');
-  // Sprint 9.32.130: posiciona tooltip via getBoundingClientRect direto da barra
-  // procurando o wrapper position:relative mais próximo (mais robusto que :nth-child)
-  const wrapper = tooltip ? tooltip.parentElement : null;
+  // Tooltips das barras.
+  // 9.32.499: o balão fica no <body> (position:fixed). Dentro da área com rolagem
+  // ele era cortado em cima. Na equipe toda, mostra o total de cada vendedor.
+  let tooltip = document.getElementById('dsdGrafTip');
+  if (!tooltip) {
+    tooltip = document.createElement('div');
+    tooltip.id = 'dsdGrafTip';
+    tooltip.style.cssText = "position:fixed;display:none;background:var(--brand-navy);color:#fff;padding:8px 11px;border-radius:8px;font-size:11.5px;font-family:'Inter',sans-serif;pointer-events:none;z-index:9999;box-shadow:0 8px 22px rgba(10,31,92,0.32);min-width:140px;max-width:280px;";
+    document.body.appendChild(tooltip);
+  }
+  const _nomes = new Map((window._dsdUsuarios || []).map(u => [u.id, u.nome]));
+  const _curto = (n) => (typeof nomeCurto === 'function') ? nomeCurto(n) : String(n || '').split(/\s+/).slice(0, 2).join(' ');
+  const _esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   container.querySelectorAll('.dsd-bar-grp').forEach(g => {
     g.addEventListener('mouseenter', () => {
-      if (!tooltip || !wrapper) return;
-      const count = parseInt(g.dataset.count, 10);
-      const label = g.dataset.label;
-      const meta = parseInt(g.dataset.meta, 10);
-      tooltipCount.textContent = `${count} ${count === 1 ? 'visita' : 'visitas'}`;
-      tooltipLabel.textContent = label;
-      const parcial = g.dataset.parcial === '1' ? ' (mês em andamento)' : '';
-      tooltipMeta.style.display = (meta > 0 || parcial) ? '' : 'none';
-      tooltipMeta.textContent = meta > 0 ? (count >= meta ? `✓ na meta (${meta})` : `↓ ${meta - count} abaixo da meta (${meta})`) : parcial.trim();
-      const barEl = g.querySelector('rect.dsd-bar') || g.querySelector('rect:last-child');
-      const rect = barEl.getBoundingClientRect();
-      const rectWrap = wrapper.getBoundingClientRect();
-      // Posição relativa ao wrapper (que tem position:relative)
-      tooltip.style.left = `${rect.left - rectWrap.left + rect.width / 2}px`;
-      tooltip.style.top = `${rect.top - rectWrap.top}px`;
+      const b = buckets[parseInt(g.dataset.idx, 10)];
+      if (!b) return;
+      const count = b.count;
+      const meta = parseInt(g.dataset.meta, 10) || 0;
+      const parcial = g.dataset.parcial === '1' ? 'mês em andamento' : '';
+      const metaTxt = meta > 0 ? (count >= meta ? `✓ na meta (${meta})` : `↓ ${meta - count} abaixo da meta (${meta})`) : parcial;
+      const porV = (!vendSel && b.porNutri) ? Object.entries(b.porNutri).sort((x, y) => y[1] - x[1]) : [];
+      tooltip.innerHTML = `
+        <div style="font-family:'JetBrains Mono',monospace;font-weight:700;font-size:13px;">${count} ${count === 1 ? 'visita' : 'visitas'}</div>
+        <div style="font-size:10.5px;opacity:0.85;margin-top:1px;">${_esc(b.label)}</div>
+        ${metaTxt ? `<div style="font-size:10.5px;opacity:0.85;margin-top:1px;">${_esc(metaTxt)}</div>` : ''}
+        ${porV.length ? `<div style="margin-top:7px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.22);display:grid;grid-template-columns:1fr auto;gap:3px 14px;font-size:11.5px;">
+          ${porV.map(([id, n]) => `<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(_curto(_nomes.get(id) || 'Sem nome'))}</span><b style="font-family:'JetBrains Mono',monospace;text-align:right;">${n}</b>`).join('')}
+        </div>` : ''}`;
       tooltip.style.display = 'block';
+      const barEl = g.querySelector('rect.dsd-bar') || g.querySelector('rect:last-child');
+      const r = barEl.getBoundingClientRect();
+      const tw = tooltip.offsetWidth, th = tooltip.offsetHeight;
+      let left = r.left + r.width / 2 - tw / 2;
+      left = Math.max(8, Math.min(window.innerWidth - tw - 8, left));
+      let top = r.top - th - 8;                       // acima da barra
+      if (top < 8) top = Math.min(window.innerHeight - th - 8, r.bottom + 8);   // sem espaço: abaixo
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${top}px`;
       const bar = g.querySelector('rect.dsd-bar');
       if (bar) bar.style.opacity = '0.85';
     });
     g.addEventListener('mouseleave', () => {
-      if (tooltip) tooltip.style.display = 'none';
+      tooltip.style.display = 'none';
       const bar = g.querySelector('rect.dsd-bar');
       if (bar) bar.style.opacity = '1';
     });
