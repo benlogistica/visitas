@@ -8418,7 +8418,7 @@ mark.search-hl {
 const CONFIG = {
   SUPABASE_URL: 'https://qrlnbtxscjrmnpfjbtvv.supabase.co',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFybG5idHhzY2pybW5wZmpidHZ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1NjM5MTksImV4cCI6MjA5MjEzOTkxOX0.1NWzT79-2agX9WO8qkJAk9dnpvmyaKLD9zRjKOBaDUE',
-  APP_VERSION: '1.0.0-alpha.sprint9.32.494-grafico-visitas',
+  APP_VERSION: '1.0.0-alpha.sprint9.32.497-grafico-dia-mes-vigente',
   APP_NAME: 'B&N Logística',
   GPS_RADIUS_METERS: 500,
   MARGIN_TIME_MINUTES: 90,
@@ -14404,9 +14404,9 @@ function renderAdminDashboardDesktop() {
                 <div class="ds-chart-card__subtitle">Agrupadas por período · meta diária configurável</div>
               </div>
               <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px 14px;font-size:11.5px;color:var(--neutral-600);flex-wrap:wrap;">
-                <div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"><span style="width:10px;height:10px;border-radius:2px;background:#3B6D11;display:inline-block;flex-shrink:0;"></span> na meta</div>
-                <div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"><span style="width:10px;height:10px;border-radius:2px;background:#E8A33D;display:inline-block;flex-shrink:0;"></span> abaixo</div>
-                <div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"><span style="width:14px;height:0;border-top:2.5px dashed #E8A33D;display:inline-block;flex-shrink:0;"></span> meta</div>
+                <div class="dsd-leg-meta" style="display:none;align-items:center;gap:5px;white-space:nowrap;"><span style="width:10px;height:10px;border-radius:2px;background:#3B6D11;display:inline-block;flex-shrink:0;"></span> na meta</div>
+                <div class="dsd-leg-meta" style="display:none;align-items:center;gap:5px;white-space:nowrap;"><span style="width:10px;height:10px;border-radius:2px;background:#E8A33D;display:inline-block;flex-shrink:0;"></span> abaixo</div>
+                <div class="dsd-leg-meta" style="display:none;align-items:center;gap:5px;white-space:nowrap;"><span style="width:14px;height:0;border-top:2.5px dashed #E8A33D;display:inline-block;flex-shrink:0;"></span> meta</div>
                 <div class="dsd-leg-fds" style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"><span style="width:5px;height:10px;border-radius:2px;background:var(--neutral-300);display:inline-block;flex-shrink:0;"></span> fim de semana</div>
                 <button onclick="window.editarMetaVisitasDia()" title="Ajustar meta diária por assessor" style="background:transparent;border:1px solid var(--neutral-200);width:30px;height:30px;border-radius:7px;cursor:pointer;color:var(--neutral-600);display:flex;align-items:center;justify-content:center;font-family:inherit;flex-shrink:0;">
                   <span class="material-symbols-rounded" style="font-size:16px;">tune</span>
@@ -15437,20 +15437,36 @@ function _dsdNutriEfetivo() {
 function _dsdChaveJanela() {
   return [window._dsdSemanaGranularidade, window._dsdSemanaMesOffset, _dsdNutriEfetivo(), new Date().toDateString()].join('|');
 }
-function _dsdCarregarVendedores() {
+async function _dsdCarregarVendedores() {
   if (window._dsdUsuarios || window._dsdUsuariosCarregando || !db) return;
   window._dsdUsuariosCarregando = true;
-  db.from('usuarios').select('id, nome, perfil, status, arquivado').then(({ data }) => {
-    window._dsdUsuarios = data || [];
-    window._dsdUsuariosCarregando = false;
+  try {
+    const desde = new Date(Date.now() - 90 * 86400000).toISOString();
+    const cont = {};
+    for (let de = 0; de < 30000; de += 1000) {
+      const { data, error } = await db.from('visitas').select('nutricionista_id')
+        .eq('visita_realizada', true).gte('checkin_timestamp', desde)
+        .order('id', { ascending: true }).range(de, de + 999);
+      if (error) throw new Error(error.message);
+      (data || []).forEach(v => { cont[v.nutricionista_id] = (cont[v.nutricionista_id] || 0) + 1; });
+      if (!data || data.length < 1000) break;
+    }
+    const { data: us, error: eu } = await db.from('usuarios').select('id, nome');
+    if (eu) throw new Error(eu.message);
+    window._dsdVisitas90 = cont;
+    window._dsdUsuarios = us || [];
     if (window._dsdSemanaVisitas && document.getElementById('dsdVisitasSemana')) renderGraficoVisitasTemporal();
-  }, () => { window._dsdUsuariosCarregando = false; });
+  } catch (e) {
+    console.warn('[grafico] lista de vendedores:', e && e.message);
+  } finally {
+    window._dsdUsuariosCarregando = false;
+  }
 }
-function _dsdListaVendedores(visitas) {
+function _dsdListaVendedores() {
   const sel = _dsdNutriEfetivo();
-  const comVisita = new Set((visitas || []).map(v => v.nutricionista_id));
+  const cont = window._dsdVisitas90 || {};
   return (window._dsdUsuarios || [])
-    .filter(u => u.id === sel || comVisita.has(u.id) || (u.perfil === 'nutricionista' && u.status === 'ativo' && !u.arquivado))
+    .filter(u => u.id === sel || (cont[u.id] || 0) >= 5)
     .sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
 }
 
@@ -15533,7 +15549,7 @@ function renderDsdVisitasSemana(visitasPeriodo) {
   // 9.32.494: começa em "Mês" (uma barra por mês). A fatia que chega aqui é a do
   // período do topo, outra janela: só pinta se já houver a janela certa em mãos.
   if (!window._dsdSemanaGranularidade) window._dsdSemanaGranularidade = 'mes';
-  if (window._dsdSemanaMesOffset === undefined) window._dsdSemanaMesOffset = null;   // modo Dia: null = últimos 30 dias
+  if (window._dsdSemanaMesOffset === undefined) window._dsdSemanaMesOffset = 0;   // modo Dia: 0 = mês vigente, null = últimos 30 dias
   if (window._dsdSemanaVisitas && window._dsdSemanaChave === _dsdChaveJanela()) renderGraficoVisitasTemporal();
 
   // Sprint 9.32.432: e agora busca de fato a janela que o grafico diz mostrar.
@@ -15646,9 +15662,16 @@ function renderGraficoVisitasTemporal() {
     if (!v.checkin_timestamp || v.visita_realizada !== true) return;
     const d = new Date(v.checkin_timestamp);
     for (const b of buckets) {
-      if (d >= b.inicio && d < b.fim) { b.count++; (b.nutris = b.nutris || new Set()).add(v.nutricionista_id); break; }
+      if (d >= b.inicio && d < b.fim) { b.count++; break; }
     }
   });
+  if (gran === 'mes') {   // meses antes da primeira visita não entram
+    const primeiroMes = buckets.findIndex(b => b.count > 0);
+    if (primeiroMes > 0) {
+      buckets = buckets.slice(primeiroMes);
+      headerLabel = `${buckets[0].labelX} a ${buckets[buckets.length - 1].labelX}`;
+    }
+  }
 
   // Monta dropdown de mês (últimos 12 meses disponíveis)
   // 9.32.494: no modo Dia, escolhe "Últimos 30 dias" ou um mês
@@ -15665,7 +15688,7 @@ function renderGraficoVisitasTemporal() {
 
   // 9.32.494: vendedor escolhido ali mesmo
   const vendSel = _dsdNutriEfetivo();
-  const vendLista = _dsdListaVendedores(visitasPeriodo);
+  const vendLista = _dsdListaVendedores();
   const escV = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   const selVendHtml = `
     <div style="display:inline-flex;align-items:center;gap:6px;">
@@ -15720,44 +15743,27 @@ function renderGraficoVisitasTemporal() {
       if (subtitle) subtitle.textContent = headerLabel;
     }
   }
-  if (gran === 'mes') {   // 9.32.494
-    const primeiroMes = buckets.findIndex(b => b.count > 0);
-    if (primeiroMes > 0) buckets = buckets.slice(primeiroMes);
-  }
 
   // Sprint 9.32.98: refatorado pra barras + linha de meta
   // Lê meta diária do localStorage (default: 4). Configurável em /admin/configuracoes.
   const metaDiaria = parseInt(localStorage.getItem('bn_meta_visitas_dia') || '4', 10);
   // Calcula meta efetiva conforme granularidade
-  // 9.32.494: a meta é POR ASSESSOR ("quantas visitas por nutricionista por dia útil").
-  // Na equipe toda, multiplica pelos assessores que registraram visita no período
-  // mostrado. Antes a equipe inteira era comparada com a meta de uma pessoa só.
-  const emCampo = vendSel ? 1 : Math.max(1, new Set(visitasPeriodo.filter(v => v.visita_realizada === true).map(v => v.nutricionista_id)).size);
-  const porQuem = vendSel ? '' : ` × ${emCampo} ${emCampo === 1 ? 'assessor' : 'assessores'} em campo`;
-  let metaEfetiva = metaDiaria * emCampo;
-  let metaLabel = `Meta: ${metaEfetiva}/dia`;
-  let metaDetalhe = `${metaDiaria}/dia útil por assessor${porQuem}`;
-  if (gran === 'semana') {
-    metaEfetiva = metaDiaria * 5 * emCampo;
-    metaLabel = `Meta: ${metaEfetiva}/sem`;
-    metaDetalhe = `${metaDiaria * 5}/semana por assessor${porQuem}`;
-  } else if (gran === 'mes') {
-    // cada mês tem a sua meta: dias úteis do mês × assessores em campo naquele mês
-    buckets.forEach(b => {
-      const n = vendSel ? 1 : Math.max(1, b.nutris ? b.nutris.size : 0);
-      b.metaMes = metaDiaria * n * b.uteis;
-      b.meta = b.atual ? metaDiaria * n * b.uteisAteHoje : b.metaMes;   // mês corrente: só os dias úteis que já passaram
-    });
-    metaEfetiva = 0;   // sem linha única: cada barra tem a sua marca
-    metaLabel = '';
-    metaDetalhe = `${metaDiaria}/dia útil por assessor × dias úteis do mês${vendSel ? '' : ' × assessores em campo no mês'}`;
+  // 9.32.495: a meta é POR ASSESSOR ("visitas por nutricionista por dia útil"), então
+  // só aparece com um vendedor escolhido, nas visões Semana e Dia.
+  const metaAtiva = !!vendSel && gran !== 'mes';
+  let metaEfetiva = 0, metaLabel = '', metaDetalhe = '';
+  if (metaAtiva) {
+    metaEfetiva = gran === 'semana' ? metaDiaria * 5 : metaDiaria;
+    metaLabel = gran === 'semana' ? `Meta: ${metaEfetiva}/sem` : `Meta: ${metaEfetiva}/dia`;
+    metaDetalhe = gran === 'semana' ? `meta ${metaEfetiva}/semana (${metaDiaria} por dia útil)` : `meta ${metaDiaria}/dia útil`;
   }
-  buckets.forEach(b => { if (b.meta === undefined) b.meta = metaEfetiva; });
+  buckets.forEach(b => { b.meta = metaEfetiva; });
 
   // === SVG compacto com BARRAS — Sprint 9.32.119: viewBox proporcional pro desktop, sem distorcer fontes ===
-  const W = 1200, H = 360, padL = 60, padR = 30, padT = 30, padB = 40;   // 9.32.494: mais alto
+  // 9.32.495: metade da altura no computador (no celular a largura já é pequena)
+  const W = 1200, H = isDesktop() ? 200 : 320, padL = 60, padR = 30, padT = 28, padB = 36;
   const maxData = Math.max(...buckets.map(b => b.count), 1);
-  const max = Math.max(maxData, metaEfetiva, ...buckets.map(b => b.metaMes || 0)); // a meta fica sempre visível
+  const max = Math.max(maxData, metaEfetiva); // a meta fica sempre visível
   const chartW = W - padL - padR, chartH = H - padT - padB;
   const barGap = 2;
   const barW = Math.max(2, (chartW - barGap * (buckets.length - 1)) / buckets.length);
@@ -15770,6 +15776,7 @@ function renderGraficoVisitasTemporal() {
   const corBarra = (b) => {
     if (b.fds) return 'var(--neutral-300)';        // fim de semana: cinza discreto
     if (b.count === 0) return 'var(--neutral-200)';
+    if (!metaAtiva) return '#2B4C9B';         // sem meta: uma cor só
     if (b.count >= b.meta) return '#3B6D11';  // bateu a meta
     return '#E8A33D';                              // abaixo: ambar, nao verde claro
   };
@@ -15797,7 +15804,6 @@ function renderGraficoVisitasTemporal() {
       <g class="dsd-bar-grp" data-count="${b.count}" data-label="${b.label.replace(/"/g,'&quot;')}" data-meta="${b.meta}" data-parcial="${b.atual ? '1' : '0'}" data-fds="${b.fds ? '1' : '0'}" style="cursor:pointer;">
         <rect x="${x - 0.5}" y="${padT}" width="${barW + 1}" height="${chartH}" fill="transparent"/>
         <rect x="${xb}" y="${y}" width="${larg}" height="${h}" fill="${corBarra(b)}" rx="2" class="dsd-bar"${b.atual ? ' fill-opacity="0.78"' : ''}/>
-        ${b.metaMes ? `<line x1="${xb - 6}" x2="${xb + larg + 6}" y1="${yBase - (b.metaMes / max) * chartH}" y2="${yBase - (b.metaMes / max) * chartH}" stroke="#E8A33D" stroke-width="3" stroke-dasharray="8,5"/>` : ''}
         ${rotulo}
       </g>
     `;
@@ -15851,7 +15857,10 @@ function renderGraficoVisitasTemporal() {
   // o subtitulo do card, que tem largura de sobra.
   const subEl = container.closest('.ds-chart-card');
   const subAlvo = subEl ? subEl.querySelector('.ds-chart-card__subtitle') : null;
-  if (subAlvo) subAlvo.textContent = `Agrupadas por período · meta ${metaDetalhe}`;
+  if (subAlvo) subAlvo.textContent = metaAtiva ? `Agrupadas por período · ${metaDetalhe}`
+    : vendSel ? 'Agrupadas por mês · a meta do vendedor aparece em Semana e Dia'
+    : 'Agrupadas por período · escolha um vendedor para ver a meta dele';
+  subEl && subEl.querySelectorAll('.dsd-leg-meta').forEach(x => { x.style.display = metaAtiva ? 'inline-flex' : 'none'; });
 
   // A legenda e HTML fixo no cabecalho e nao sabe a granularidade. No modo
   // "Semana" nao existe barra de fim de semana, entao o item so confundia.
@@ -15865,7 +15874,7 @@ function renderGraficoVisitasTemporal() {
          papinha. O grafico ganha rolagem horizontal PROPRIA, so ele desliza,
          o resto da pagina fica parado. No desktop nada muda: cabe inteiro. -->
     <div data-rolax style="position:relative;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;">
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${buckets.length > 14 ? Math.max(560, buckets.length * 30) + 'px' : '100%'};height:auto;max-height:400px;display:block;">
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${buckets.length > 14 ? Math.max(560, buckets.length * 30) + 'px' : '100%'};height:auto;max-height:${isDesktop() ? 230 : 340}px;display:block;">
         ${gridLines}
         ${bars}
         ${metaLine}
@@ -15878,9 +15887,11 @@ function renderGraficoVisitasTemporal() {
       </div>
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:8px;padding-top:8px;border-top:0.5px solid var(--neutral-100);font-size:11px;color:var(--neutral-600);flex-wrap:wrap;">
-      <span><strong style="color:#3B6D11;">${diasComMeta} de ${baseComparacao.length} ${rotuloBase}</strong> na meta${diasAbaixo > 0 ? ` · <strong style="color:#854F0B;">${diasAbaixo} abaixo</strong>` : ''}</span>
-      <span>Total: <strong style="color:var(--brand-navy);">${total} visita${total !== 1 ? 's' : ''}</strong></span>
-      <span style="margin-left:auto;color:#3B6D11;font-weight:600;">${taxaMeta}% ${gran === 'mes' ? 'dos meses' : gran === 'semana' ? 'das semanas' : 'dos dias úteis'} na meta</span>
+      ${metaAtiva ? `<span><strong style="color:#3B6D11;">${diasComMeta} de ${baseComparacao.length} ${rotuloBase}</strong> na meta${diasAbaixo > 0 ? ` · <strong style="color:#854F0B;">${diasAbaixo} abaixo</strong>` : ''}</span>` : ''}
+      <span>Total: <strong style="color:var(--brand-navy);">${total.toLocaleString('pt-BR')} visita${total !== 1 ? 's' : ''}</strong></span>
+      ${metaAtiva
+        ? `<span style="margin-left:auto;color:#3B6D11;font-weight:600;">${taxaMeta}% ${gran === 'semana' ? 'das semanas' : 'dos dias úteis'} na meta</span>`
+        : `<span style="margin-left:auto;color:var(--neutral-600);">média de <strong style="color:var(--brand-navy);">${Math.round(total / Math.max(1, baseComparacao.length)).toLocaleString('pt-BR')}</strong> por ${gran === 'mes' ? 'mês' : gran === 'semana' ? 'semana' : 'dia útil'}</span>`}
     </div>
   `;
 
@@ -15900,8 +15911,9 @@ function renderGraficoVisitasTemporal() {
       const meta = parseInt(g.dataset.meta, 10);
       tooltipCount.textContent = `${count} ${count === 1 ? 'visita' : 'visitas'}`;
       tooltipLabel.textContent = label;
-      const parcial = g.dataset.parcial === '1' ? ' até hoje' : '';
-      tooltipMeta.textContent = count >= meta ? `✓ na meta${parcial} (${meta})` : `↓ ${meta - count} abaixo da meta${parcial} (${meta})`;
+      const parcial = g.dataset.parcial === '1' ? ' (mês em andamento)' : '';
+      tooltipMeta.style.display = (meta > 0 || parcial) ? '' : 'none';
+      tooltipMeta.textContent = meta > 0 ? (count >= meta ? `✓ na meta (${meta})` : `↓ ${meta - count} abaixo da meta (${meta})`) : parcial.trim();
       const barEl = g.querySelector('rect.dsd-bar') || g.querySelector('rect:last-child');
       const rect = barEl.getBoundingClientRect();
       const rectWrap = wrapper.getBoundingClientRect();
@@ -15936,8 +15948,10 @@ function renderGraficoVisitasTemporal() {
 
 // Handlers de granularidade e mês do gráfico temporal
 window.trocarGranDsdGrafico = function(gran) {
+  // ao entrar no modo Dia, começa sempre no mês vigente (9.32.497)
+  if (gran === 'dia' && window._dsdSemanaGranularidade !== 'dia') window._dsdSemanaMesOffset = 0;
   window._dsdSemanaGranularidade = gran;
-  if (window._dsdSemanaMesOffset === undefined) window._dsdSemanaMesOffset = null;
+  if (window._dsdSemanaMesOffset === undefined) window._dsdSemanaMesOffset = 0;
   // 9.32.494: não pinta com os dados da janela anterior (dava barras erradas por
   // um instante); o gráfico fica esmaecido até chegar a janela certa.
   atualizarDadosDoGrafico();
