@@ -8418,7 +8418,7 @@ mark.search-hl {
 const CONFIG = {
   SUPABASE_URL: 'https://qrlnbtxscjrmnpfjbtvv.supabase.co',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFybG5idHhzY2pybW5wZmpidHZ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY1NjM5MTksImV4cCI6MjA5MjEzOTkxOX0.1NWzT79-2agX9WO8qkJAk9dnpvmyaKLD9zRjKOBaDUE',
-  APP_VERSION: '1.0.0-alpha.sprint9.32.493-performance-mes-vigente',
+  APP_VERSION: '1.0.0-alpha.sprint9.32.494-grafico-visitas',
   APP_NAME: 'B&N Logística',
   GPS_RADIUS_METERS: 500,
   MARGIN_TIME_MINUTES: 90,
@@ -14253,9 +14253,10 @@ async function atualizarBadgesSidebarDesktop() {
 // Persiste em localStorage. Cada item é uma SEÇÃO inteira, não sub-gráfico.
 const DASH_SECTIONS_DEFAULT = [
   { id: 'kpis',             label: 'KPIs do topo (6 cards)',             icon: 'analytics',       visible: true },
+  { id: 'visitas',          label: 'Visitas realizadas (gráfico)',      icon: 'bar_chart',       visible: true },   // 9.32.494
   { id: 'rankings',         label: 'Rankings (Nutris + Instituições)',   icon: 'leaderboard',     visible: true },
-  { id: 'semana-objetivo',  label: 'Visitas/semana + Objetivos (donut)', icon: 'show_chart',      visible: true },
-  { id: 'heatmap-pies',     label: 'Heatmap + Pizzas (Status/GPS/Tipo)', icon: 'grid_on',         visible: true },
+  { id: 'semana-objetivo',  label: 'Objetivos + Status das visitas',     icon: 'show_chart',      visible: true },
+  { id: 'heatmap-pies',     label: 'Heatmap + Mapa + Check-in/Tipo',     icon: 'grid_on',         visible: true },
   { id: 'inativos',         label: 'Nutricionistas sem atividade',       icon: 'person_off',      visible: true },
 ];
 
@@ -14272,9 +14273,13 @@ function getDashLayout() {
         const def = DASH_SECTIONS_DEFAULT.find(d => d.id === s.id);
         return { ...def, visible: s.visible !== false };
       });
-    // Adiciona seções novas (não salvas) no fim
-    DASH_SECTIONS_DEFAULT.forEach(def => {
-      if (!savedIds.includes(def.id)) merged.push({ ...def });
+    // Seções novas (não salvas) entram logo depois da que vem antes delas no padrão
+    // (9.32.494: antes iam para o fim, e o gráfico novo apareceria lá embaixo)
+    DASH_SECTIONS_DEFAULT.forEach((def, i) => {
+      if (savedIds.includes(def.id)) return;
+      const anterior = i > 0 ? DASH_SECTIONS_DEFAULT[i - 1].id : null;
+      const pos = anterior ? merged.findIndex(s => s.id === anterior) : -1;
+      merged.splice(pos + 1, 0, { ...def });
     });
     return merged;
   } catch {
@@ -14369,6 +14374,11 @@ function renderAdminDashboardDesktop() {
     <button onclick="exportarRelatorioDashboard()" title="Exportar relatório / imprimir" style="width:38px;height:38px;border-radius:10px;border:1px solid var(--neutral-200);background:#fff;color:var(--neutral-600);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;margin-left:6px;transition:all 120ms;" onmouseover="this.style.borderColor='var(--brand-navy)';this.style.color='var(--brand-navy)'" onmouseout="this.style.borderColor='var(--neutral-200)';this.style.color='var(--neutral-600)'">
       <span class="material-symbols-rounded" style="font-size:20px;">print</span>
     </button>
+    <!-- 9.32.494: "Atualizado às" saiu de cima dos cards e veio para cá -->
+    <span style="margin-left:12px;font-size:11.5px;color:var(--neutral-500);display:inline-flex;align-items:center;gap:5px;white-space:nowrap;">
+      <span class="material-symbols-rounded" style="font-size:15px;color:var(--neutral-400);">schedule</span>
+      <span id="dsdAtualizadoEm">Carregando…</span>
+    </span>
   `;
 
   const content = `
@@ -14379,18 +14389,32 @@ function renderAdminDashboardDesktop() {
         <!-- Sprint 9.32.145: banner de filtro ativo por profissional -->
         <div id="dsdFiltroNutriBanner" style="display:none;"></div>
 
-        <!-- Sprint 9.32.245: indicador "Atualizado às HH:MM" -->
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:-4px;">
-          <div style="font-size:11.5px;color:var(--neutral-500);display:inline-flex;align-items:center;gap:6px;">
-            <span class="material-symbols-rounded" style="font-size:14px;color:var(--neutral-400);">schedule</span>
-            <span id="dsdAtualizadoEm">Carregando…</span>
-          </div>
-        </div>
-
         <!-- 6 KPIs em linha (grid responsivo) -->
         <div data-dash-section="kpis" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;" id="dsdKpiRow">
           <div style="background:#fff;border-radius:12px;padding:40px 16px;border:1px solid var(--neutral-200);text-align:center;color:var(--neutral-400);font-size:12px;">Carregando KPIs...</div>
           ${Array.from({length:5}).map(() => '<div style="background:#fff;border-radius:12px;padding:40px 16px;border:1px solid var(--neutral-200);text-align:center;color:var(--neutral-400);font-size:12px;">&nbsp;</div>').join('')}
+        </div>
+
+        <!-- 9.32.494: Visitas realizadas, largo e logo depois dos KPIs (pedido do Edu) -->
+        <div data-dash-section="visitas">
+          <div class="ds-chart-card">
+            <div class="ds-chart-card__header">
+              <div>
+                <div class="ds-chart-card__title" style="font-size:17px;">Visitas realizadas</div>
+                <div class="ds-chart-card__subtitle">Agrupadas por período · meta diária configurável</div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px 14px;font-size:11.5px;color:var(--neutral-600);flex-wrap:wrap;">
+                <div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"><span style="width:10px;height:10px;border-radius:2px;background:#3B6D11;display:inline-block;flex-shrink:0;"></span> na meta</div>
+                <div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"><span style="width:10px;height:10px;border-radius:2px;background:#E8A33D;display:inline-block;flex-shrink:0;"></span> abaixo</div>
+                <div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"><span style="width:14px;height:0;border-top:2.5px dashed #E8A33D;display:inline-block;flex-shrink:0;"></span> meta</div>
+                <div class="dsd-leg-fds" style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"><span style="width:5px;height:10px;border-radius:2px;background:var(--neutral-300);display:inline-block;flex-shrink:0;"></span> fim de semana</div>
+                <button onclick="window.editarMetaVisitasDia()" title="Ajustar meta diária por assessor" style="background:transparent;border:1px solid var(--neutral-200);width:30px;height:30px;border-radius:7px;cursor:pointer;color:var(--neutral-600);display:flex;align-items:center;justify-content:center;font-family:inherit;flex-shrink:0;">
+                  <span class="material-symbols-rounded" style="font-size:16px;">tune</span>
+                </button>
+              </div>
+            </div>
+            <div id="dsdVisitasSemana" style="min-height:300px;display:flex;align-items:center;justify-content:center;color:var(--neutral-400);font-size:12px;">Carregando...</div>
+          </div>
         </div>
 
         <!-- Rankings (Nutris + Instituições) -->
@@ -14420,28 +14444,6 @@ function renderAdminDashboardDesktop() {
 
         <!-- Visitas por semana + Distribuição por objetivo (lado a lado) -->
         <div data-dash-section="semana-objetivo" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;">
-          <!-- Visitas por período (dia/semana/mês - Sprint 9.20.6) -->
-          <div class="ds-chart-card">
-            <div class="ds-chart-card__header">
-              <div>
-                <div class="ds-chart-card__title">Visitas realizadas</div>
-                <div class="ds-chart-card__subtitle">Agrupadas por período · meta diária configurável</div>
-              </div>
-              <!-- Sprint 9.32.430: a legenda virou 3 itens e estourou a largura
-                   ("fim de sem..." cortado). Agora ela quebra em duas linhas em
-                   vez de espremer, e cada item se mantem inteiro. -->
-              <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px 12px;font-size:11px;color:var(--neutral-600);flex-wrap:wrap;max-width:340px;">
-                <div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"><span style="width:9px;height:9px;border-radius:2px;background:#3B6D11;display:inline-block;flex-shrink:0;"></span> na meta</div>
-                <div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"><span style="width:9px;height:9px;border-radius:2px;background:#E8A33D;display:inline-block;flex-shrink:0;"></span> abaixo</div>
-                <div class="dsd-leg-fds" style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"><span style="width:5px;height:9px;border-radius:2px;background:var(--neutral-300);display:inline-block;flex-shrink:0;"></span> fim de semana</div>
-                <button onclick="window.editarMetaVisitasDia()" title="Ajustar meta diária" style="background:transparent;border:1px solid var(--neutral-200);width:28px;height:28px;border-radius:6px;cursor:pointer;color:var(--neutral-600);display:flex;align-items:center;justify-content:center;font-family:inherit;flex-shrink:0;">
-                  <span class="material-symbols-rounded" style="font-size:15px;">tune</span>
-                </button>
-              </div>
-            </div>
-            <div id="dsdVisitasSemana" style="min-height:200px;display:flex;align-items:center;justify-content:center;color:var(--neutral-400);font-size:12px;">Carregando...</div>
-          </div>
-
           <!-- Distribuição por objetivo (donut) -->
           <div class="ds-chart-card">
             <div class="ds-chart-card__header">
@@ -14452,6 +14454,17 @@ function renderAdminDashboardDesktop() {
             </div>
             <div id="dsdDonutObj" style="min-height:180px;display:flex;align-items:center;justify-content:center;color:var(--neutral-400);font-size:12px;">Carregando...</div>
           </div>
+
+          <!-- Status das visitas -->
+            <div class="ds-chart-card">
+              <div class="ds-chart-card__header">
+                <div>
+                  <div class="ds-chart-card__title">Status das visitas</div>
+                  <div class="ds-chart-card__subtitle">Distribuição no período</div>
+                </div>
+              </div>
+              <div id="dsdPieStatus" style="min-height:220px;">Carregando...</div>
+            </div>
         </div>
 
         <!-- Sprint 9.32.97: nova ordem — Heatmap + Mapa geo na linha 1, Status + Checkin + Tipo na linha 2 -->
@@ -14481,18 +14494,8 @@ function renderAdminDashboardDesktop() {
             </div>
           </div>
 
-          <!-- Linha 2: Status (barras) + Check-in (pizza) + Tipo institucional -->
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;">
-            <!-- Status das visitas -->
-            <div class="ds-chart-card">
-              <div class="ds-chart-card__header">
-                <div>
-                  <div class="ds-chart-card__title">Status das visitas</div>
-                  <div class="ds-chart-card__subtitle">Distribuição no período</div>
-                </div>
-              </div>
-              <div id="dsdPieStatus" style="min-height:220px;">Carregando...</div>
-            </div>
+          <!-- Linha 2: Check-in (pizza) + Tipo institucional. 9.32.494: Status subiu para o lado dos Objetivos -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
 
             <!-- Check-in (pizza) -->
             <div class="ds-chart-card">
@@ -15383,7 +15386,7 @@ function repovoarDropdownsDeMes() {
     const graf = document.getElementById('dsdSelMesGrafico');
     if (graf) {
       const atual = graf.value;
-      graf.innerHTML = opcoesMesGraficoHtml(parseInt(atual, 10) || 0);
+      graf.innerHTML = '<option value="u30">Últimos 30 dias</option>' + opcoesMesGraficoHtml(atual === 'u30' ? 9999 : (parseInt(atual, 10) || 0));
       graf.value = atual;
     }
   } catch (e) { console.warn('[meses] repovoar:', e && e.message); }
@@ -15426,13 +15429,42 @@ function opcoesMesGraficoHtml(offSelecionado) {
    Agora ele busca exatamente a janela que desenha. O rotulo passa a ser
    verdade e o dropdown de mes volta a servir para alguma coisa.
    ========================================================================== */
+// 9.32.494: vendedor escolhido no próprio gráfico ('' = equipe toda).
+// Enquanto ninguém escolher ali, vale o filtro de profissional do painel.
+function _dsdNutriEfetivo() {
+  return window._dsdGrafNutri !== undefined ? window._dsdGrafNutri : (window._dashFiltroNutri || '');
+}
+function _dsdChaveJanela() {
+  return [window._dsdSemanaGranularidade, window._dsdSemanaMesOffset, _dsdNutriEfetivo(), new Date().toDateString()].join('|');
+}
+function _dsdCarregarVendedores() {
+  if (window._dsdUsuarios || window._dsdUsuariosCarregando || !db) return;
+  window._dsdUsuariosCarregando = true;
+  db.from('usuarios').select('id, nome, perfil, status, arquivado').then(({ data }) => {
+    window._dsdUsuarios = data || [];
+    window._dsdUsuariosCarregando = false;
+    if (window._dsdSemanaVisitas && document.getElementById('dsdVisitasSemana')) renderGraficoVisitasTemporal();
+  }, () => { window._dsdUsuariosCarregando = false; });
+}
+function _dsdListaVendedores(visitas) {
+  const sel = _dsdNutriEfetivo();
+  const comVisita = new Set((visitas || []).map(v => v.nutricionista_id));
+  return (window._dsdUsuarios || [])
+    .filter(u => u.id === sel || comVisita.has(u.id) || (u.perfil === 'nutricionista' && u.status === 'ativo' && !u.arquivado))
+    .sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
+}
+
 function janelaDoGrafico() {
-  const gran  = window._dsdSemanaGranularidade || 'dia';
-  const off   = window._dsdSemanaMesOffset || 0;
+  const gran  = window._dsdSemanaGranularidade || 'mes';
+  const off   = window._dsdSemanaMesOffset;   // modo Dia: null = últimos 30 dias, número = um mês
   const agora = new Date();
   let ini, fim;
 
   if (gran === 'mes') {
+    // 9.32.494: uma barra por mês, últimos 12 meses
+    ini = new Date(agora.getFullYear(), agora.getMonth() - 11, 1, 0, 0, 0, 0);
+    fim = new Date(agora); fim.setHours(23, 59, 59, 999);
+  } else if (gran === 'dia' && off !== null && off !== undefined) {
     ini = new Date(agora.getFullYear(), agora.getMonth() + off, 1, 0, 0, 0, 0);
     fim = new Date(agora.getFullYear(), agora.getMonth() + off + 1, 0, 23, 59, 59, 999);
   } else if (gran === 'semana') {
@@ -15454,20 +15486,40 @@ async function atualizarDadosDoGrafico() {
   // ultima pode escrever o resultado. Sem isso, a resposta mais lenta chegaria
   // depois e sobrescreveria o grafico com dados da janela errada.
   const marca = (window._dsdSemanaBusca = (window._dsdSemanaBusca || 0) + 1);
+  const chave = _dsdChaveJanela();
+  const cont = document.getElementById('dsdVisitasSemana');
+  if (cont) { cont.style.transition = 'opacity 120ms'; cont.style.opacity = '0.5'; }
+  _dsdCarregarVendedores();
   try {
-    let q = db.from('visitas')
-      .select('checkin_timestamp, visita_realizada, nutricionista_id')
-      .gte('checkin_timestamp', ini.toISOString())
-      .lte('checkin_timestamp', fim.toISOString());
-    if (window._dashFiltroNutri) q = q.eq('nutricionista_id', window._dashFiltroNutri);
-
-    const { data, error } = await q;
-    if (error) throw new Error(error.message);
+    // 9.32.494: 12 meses passam de 1.000 visitas, e o banco devolve no máximo
+    // 1.000 linhas por consulta. Busca em páginas.
+    const nutri = _dsdNutriEfetivo();
+    const dados = [];
+    for (let de = 0; de < 50000; de += 1000) {
+      let q = db.from('visitas')
+        .select('checkin_timestamp, visita_realizada, nutricionista_id')
+        .gte('checkin_timestamp', ini.toISOString())
+        .lte('checkin_timestamp', fim.toISOString())
+        .order('checkin_timestamp', { ascending: true })
+        .order('id', { ascending: true })
+        .range(de, de + 999);
+      if (nutri) q = q.eq('nutricionista_id', nutri);
+      const { data, error } = await q;
+      if (error) throw new Error(error.message);
+      dados.push(...(data || []));
+      if (!data || data.length < 1000) break;
+    }
     if (marca !== window._dsdSemanaBusca) return; // chegou atrasada, descarta
-    window._dsdSemanaVisitas = data || [];
+    window._dsdSemanaVisitas = dados;
+    window._dsdSemanaChave = chave;
     renderGraficoVisitasTemporal();
   } catch (e) {
     console.warn('[grafico] nao consegui buscar as visitas da janela:', e && e.message);
+  } finally {
+    if (marca === window._dsdSemanaBusca) {
+      const c2 = document.getElementById('dsdVisitasSemana');
+      if (c2) c2.style.opacity = '1';
+    }
   }
 }
 
@@ -15478,13 +15530,11 @@ function renderDsdVisitasSemana(visitasPeriodo) {
   const container = document.getElementById('dsdVisitasSemana');
   if (!container) return;
 
-  // A fatia que chega aqui e a do periodo escolhido no topo. Serve para pintar
-  // alguma coisa na hora, sem tela em branco — mas nao e a janela do grafico.
-  window._dsdSemanaVisitas = visitasPeriodo;
-  if (!window._dsdSemanaGranularidade) window._dsdSemanaGranularidade = 'dia';
-  if (!window._dsdSemanaMesOffset) window._dsdSemanaMesOffset = 0; // 0 = mês atual, -1 = passado, +1 = o que vem
-
-  renderGraficoVisitasTemporal();
+  // 9.32.494: começa em "Mês" (uma barra por mês). A fatia que chega aqui é a do
+  // período do topo, outra janela: só pinta se já houver a janela certa em mãos.
+  if (!window._dsdSemanaGranularidade) window._dsdSemanaGranularidade = 'mes';
+  if (window._dsdSemanaMesOffset === undefined) window._dsdSemanaMesOffset = null;   // modo Dia: null = últimos 30 dias
+  if (window._dsdSemanaVisitas && window._dsdSemanaChave === _dsdChaveJanela()) renderGraficoVisitasTemporal();
 
   // Sprint 9.32.432: e agora busca de fato a janela que o grafico diz mostrar.
   carregarMesesComVisita();
@@ -15497,8 +15547,9 @@ function renderGraficoVisitasTemporal() {
   if (!container) return;
 
   const visitasPeriodo = window._dsdSemanaVisitas || [];
-  const gran = window._dsdSemanaGranularidade || 'dia';
+  const gran = window._dsdSemanaGranularidade || 'mes';
   const mesOffset = window._dsdSemanaMesOffset || 0;
+  const offDia = window._dsdSemanaMesOffset;   // 9.32.494: modo Dia, null = últimos 30 dias
 
   const agora = new Date();
   let buckets = []; // [{ inicio: Date, fim: Date, label: string, labelX: string, count: 0 }]
@@ -15508,7 +15559,7 @@ function renderGraficoVisitasTemporal() {
   const mesNomes = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
   const mesNomesLongos = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 
-  if (gran === 'dia') {
+  if (gran === 'dia' && (offDia === null || offDia === undefined)) {
     // Últimos 30 dias
     for (let i = 29; i >= 0; i--) {
       const d = new Date(agora);
@@ -15551,7 +15602,7 @@ function renderGraficoVisitasTemporal() {
       });
     }
     headerLabel = `Últimas 12 semanas · ${fmtData(buckets[0].inicio)} – ${fmtData(buckets[buckets.length - 1].inicio)}`;
-  } else if (gran === 'mes') {
+  } else if (gran === 'dia') {
     // Dias do mês selecionado (mesOffset: 0 = mês atual, -1 = anterior, etc)
     const mes = new Date(agora.getFullYear(), agora.getMonth() + mesOffset, 1);
     const proxMes = new Date(mes.getFullYear(), mes.getMonth() + 1, 1);
@@ -15570,44 +15621,78 @@ function renderGraficoVisitasTemporal() {
       });
     }
     headerLabel = `${mesNomesLongos[mes.getMonth()]}/${mes.getFullYear()}`;
+  } else {
+    // 9.32.494: "Mês" = uma barra por mês, últimos 12 meses
+    const hoje0 = new Date(agora); hoje0.setHours(0, 0, 0, 0);
+    for (let i = 11; i >= 0; i--) {
+      const ini = new Date(agora.getFullYear(), agora.getMonth() - i, 1);
+      const fim = new Date(agora.getFullYear(), agora.getMonth() - i + 1, 1);
+      const ultimo = new Date(fim.getTime() - 86400000);
+      buckets.push({
+        inicio: ini, fim,
+        label: `${mesNomesLongos[ini.getMonth()]}/${ini.getFullYear()}`,
+        labelX: `${mesNomes[ini.getMonth()]}/${String(ini.getFullYear()).slice(2)}`,
+        count: 0,
+        atual: i === 0,
+        uteis: _diasUteis(ini, ultimo),
+        uteisAteHoje: i === 0 ? _diasUteis(ini, hoje0) : null,
+      });
+    }
+    headerLabel = `Últimos 12 meses · ${buckets[0].labelX} a ${buckets[buckets.length - 1].labelX}`;
   }
 
-  // Conta visitas aprovadas
+  // Conta visitas aprovadas (e quem fez, para a meta da equipe)
   visitasPeriodo.forEach(v => {
     if (!v.checkin_timestamp || v.visita_realizada !== true) return;
     const d = new Date(v.checkin_timestamp);
     for (const b of buckets) {
-      if (d >= b.inicio && d < b.fim) { b.count++; break; }
+      if (d >= b.inicio && d < b.fim) { b.count++; (b.nutris = b.nutris || new Set()).add(v.nutricionista_id); break; }
     }
   });
 
   // Monta dropdown de mês (últimos 12 meses disponíveis)
+  // 9.32.494: no modo Dia, escolhe "Últimos 30 dias" ou um mês
+  const estSel = (ativo) => `height:34px;padding:0 10px;border:1px solid ${ativo ? 'var(--brand-navy)' : 'var(--neutral-200)'};border-radius:9px;background:#fff;font-family:inherit;font-size:12.5px;font-weight:600;color:var(--brand-navy);cursor:pointer;max-width:100%;`;
   let dropdownMesHtml = '';
-  if (gran === 'mes') {
+  if (gran === 'dia') {
     dropdownMesHtml = `
-      <select id="dsdSelMesGrafico" onchange="trocarMesDsdGrafico(this.value)" style="height:28px;padding:0 8px;border:1px solid var(--neutral-200);border-radius:8px;background:#fff;font-family:inherit;font-size:11.5px;color:var(--brand-navy);cursor:pointer;">
-        ${opcoesMesGraficoHtml(mesOffset)}
+      <select id="dsdSelMesGrafico" onchange="trocarMesDsdGrafico(this.value)" style="${estSel(false)}">
+        <option value="u30" ${offDia === null || offDia === undefined ? 'selected' : ''}>Últimos 30 dias</option>
+        ${opcoesMesGraficoHtml(offDia === null || offDia === undefined ? 9999 : offDia)}
       </select>
     `;
   }
 
-  // Monta botões de granularidade (discretos, em toggle group)
+  // 9.32.494: vendedor escolhido ali mesmo
+  const vendSel = _dsdNutriEfetivo();
+  const vendLista = _dsdListaVendedores(visitasPeriodo);
+  const escV = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const selVendHtml = `
+    <div style="display:inline-flex;align-items:center;gap:6px;">
+      <span class="material-symbols-rounded" style="font-size:19px;color:${vendSel ? 'var(--brand-navy)' : 'var(--neutral-400)'};">person</span>
+      <select id="dsdSelVendedor" onchange="trocarVendedorDsdGrafico(this.value)" title="Ver a equipe toda ou um vendedor" style="${estSel(!!vendSel)}">
+        <option value="">Toda a equipe</option>
+        ${vendLista.map(u => `<option value="${escV(u.id)}" ${u.id === vendSel ? 'selected' : ''}>${escV(u.nome)}</option>`).join('')}
+      </select>
+    </div>`;
+
+  // Botões de agrupamento, maiores e na ordem Mês, Semana, Dia
   const granBtn = (id, label) => `
-    <button onclick="trocarGranDsdGrafico('${id}')" style="padding:4px 10px;border:0;background:${gran === id ? 'var(--brand-navy)' : 'transparent'};color:${gran === id ? '#fff' : 'var(--neutral-600)'};border-radius:9999px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit;transition:all 120ms;">${label}</button>
+    <button onclick="trocarGranDsdGrafico('${id}')" style="padding:7px 16px;border:0;background:${gran === id ? 'var(--brand-navy)' : 'transparent'};color:${gran === id ? '#fff' : 'var(--neutral-600)'};border-radius:9999px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;transition:all 120ms;">${label}</button>
   `;
 
-  // Header com toggle de granularidade + dropdown mês (se aplicável)
   const headerHtml = `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <div style="display:inline-flex;gap:2px;background:var(--neutral-100);border-radius:9999px;padding:2px;">
-          ${granBtn('dia', 'Dia')}
-          ${granBtn('semana', 'Semana')}
+        <div style="display:inline-flex;gap:2px;background:var(--neutral-100);border-radius:9999px;padding:3px;">
           ${granBtn('mes', 'Mês')}
+          ${granBtn('semana', 'Semana')}
+          ${granBtn('dia', 'Dia')}
         </div>
         ${dropdownMesHtml}
+        ${selVendHtml}
       </div>
-      <div style="font-size:11px;color:var(--neutral-500);">${headerLabel}</div>
+      <div style="font-size:11.5px;color:var(--neutral-500);">${headerLabel}</div>
     </div>
   `;
 
@@ -15627,7 +15712,7 @@ function renderGraficoVisitasTemporal() {
   // espremidas na ponta direita.
   // Cortamos so o vazio INICIAL. Buraco no meio do periodo continua visivel —
   // ali o zero e informacao, nao sobra de calendario.
-  if (gran === 'dia') {
+  if (gran === 'dia' && (offDia === null || offDia === undefined)) {
     const primeiroComDado = buckets.findIndex(b => b.count > 0);
     if (primeiroComDado > 1) {
       buckets = buckets.slice(primeiroComDado);
@@ -15635,28 +15720,44 @@ function renderGraficoVisitasTemporal() {
       if (subtitle) subtitle.textContent = headerLabel;
     }
   }
+  if (gran === 'mes') {   // 9.32.494
+    const primeiroMes = buckets.findIndex(b => b.count > 0);
+    if (primeiroMes > 0) buckets = buckets.slice(primeiroMes);
+  }
 
   // Sprint 9.32.98: refatorado pra barras + linha de meta
   // Lê meta diária do localStorage (default: 4). Configurável em /admin/configuracoes.
   const metaDiaria = parseInt(localStorage.getItem('bn_meta_visitas_dia') || '4', 10);
   // Calcula meta efetiva conforme granularidade
-  let metaEfetiva = metaDiaria;
-  let metaLabel = `Meta: ${metaDiaria}/dia`;
-  let metaDetalhe = `${metaDiaria}/dia útil`;
+  // 9.32.494: a meta é POR ASSESSOR ("quantas visitas por nutricionista por dia útil").
+  // Na equipe toda, multiplica pelos assessores que registraram visita no período
+  // mostrado. Antes a equipe inteira era comparada com a meta de uma pessoa só.
+  const emCampo = vendSel ? 1 : Math.max(1, new Set(visitasPeriodo.filter(v => v.visita_realizada === true).map(v => v.nutricionista_id)).size);
+  const porQuem = vendSel ? '' : ` × ${emCampo} ${emCampo === 1 ? 'assessor' : 'assessores'} em campo`;
+  let metaEfetiva = metaDiaria * emCampo;
+  let metaLabel = `Meta: ${metaEfetiva}/dia`;
+  let metaDetalhe = `${metaDiaria}/dia útil por assessor${porQuem}`;
   if (gran === 'semana') {
-    metaEfetiva = metaDiaria * 5;
+    metaEfetiva = metaDiaria * 5 * emCampo;
     metaLabel = `Meta: ${metaEfetiva}/sem`;
-    metaDetalhe = `${metaEfetiva}/sem (${metaDiaria} × 5 dias úteis)`;
+    metaDetalhe = `${metaDiaria * 5}/semana por assessor${porQuem}`;
   } else if (gran === 'mes') {
-    metaEfetiva = metaDiaria * 22;
-    metaLabel = `Meta: ${metaEfetiva}/mês`;
-    metaDetalhe = `${metaEfetiva}/mês (${metaDiaria} × 22 dias úteis)`;
+    // cada mês tem a sua meta: dias úteis do mês × assessores em campo naquele mês
+    buckets.forEach(b => {
+      const n = vendSel ? 1 : Math.max(1, b.nutris ? b.nutris.size : 0);
+      b.metaMes = metaDiaria * n * b.uteis;
+      b.meta = b.atual ? metaDiaria * n * b.uteisAteHoje : b.metaMes;   // mês corrente: só os dias úteis que já passaram
+    });
+    metaEfetiva = 0;   // sem linha única: cada barra tem a sua marca
+    metaLabel = '';
+    metaDetalhe = `${metaDiaria}/dia útil por assessor × dias úteis do mês${vendSel ? '' : ' × assessores em campo no mês'}`;
   }
+  buckets.forEach(b => { if (b.meta === undefined) b.meta = metaEfetiva; });
 
   // === SVG compacto com BARRAS — Sprint 9.32.119: viewBox proporcional pro desktop, sem distorcer fontes ===
-  const W = 1200, H = 320, padL = 60, padR = 30, padT = 30, padB = 40;
+  const W = 1200, H = 360, padL = 60, padR = 30, padT = 30, padB = 40;   // 9.32.494: mais alto
   const maxData = Math.max(...buckets.map(b => b.count), 1);
-  const max = Math.max(maxData, metaEfetiva); // garante que a linha de meta fica visível
+  const max = Math.max(maxData, metaEfetiva, ...buckets.map(b => b.metaMes || 0)); // a meta fica sempre visível
   const chartW = W - padL - padR, chartH = H - padT - padB;
   const barGap = 2;
   const barW = Math.max(2, (chartW - barGap * (buckets.length - 1)) / buckets.length);
@@ -15669,7 +15770,7 @@ function renderGraficoVisitasTemporal() {
   const corBarra = (b) => {
     if (b.fds) return 'var(--neutral-300)';        // fim de semana: cinza discreto
     if (b.count === 0) return 'var(--neutral-200)';
-    if (b.count >= metaEfetiva) return '#3B6D11';  // bateu a meta
+    if (b.count >= b.meta) return '#3B6D11';  // bateu a meta
     return '#E8A33D';                              // abaixo: ambar, nao verde claro
   };
 
@@ -15693,9 +15794,10 @@ function renderGraficoVisitasTemporal() {
             font-family="Inter, sans-serif">${b.count}</text>` : '';
 
     return `
-      <g class="dsd-bar-grp" data-count="${b.count}" data-label="${b.label.replace(/"/g,'&quot;')}" data-meta="${metaEfetiva}" data-fds="${b.fds ? '1' : '0'}" style="cursor:pointer;">
+      <g class="dsd-bar-grp" data-count="${b.count}" data-label="${b.label.replace(/"/g,'&quot;')}" data-meta="${b.meta}" data-parcial="${b.atual ? '1' : '0'}" data-fds="${b.fds ? '1' : '0'}" style="cursor:pointer;">
         <rect x="${x - 0.5}" y="${padT}" width="${barW + 1}" height="${chartH}" fill="transparent"/>
-        <rect x="${xb}" y="${y}" width="${larg}" height="${h}" fill="${corBarra(b)}" rx="2" class="dsd-bar"/>
+        <rect x="${xb}" y="${y}" width="${larg}" height="${h}" fill="${corBarra(b)}" rx="2" class="dsd-bar"${b.atual ? ' fill-opacity="0.78"' : ''}/>
+        ${b.metaMes ? `<line x1="${xb - 6}" x2="${xb + larg + 6}" y1="${yBase - (b.metaMes / max) * chartH}" y2="${yBase - (b.metaMes / max) * chartH}" stroke="#E8A33D" stroke-width="3" stroke-dasharray="8,5"/>` : ''}
         ${rotulo}
       </g>
     `;
@@ -15737,11 +15839,11 @@ function renderGraficoVisitasTemporal() {
   // dias uteis. Agora a base de comparacao sao os dias em que se trabalha.
   const uteis = buckets.filter(b => !b.fds);
   const baseComparacao = uteis.length > 0 ? uteis : buckets;
-  const diasComMeta = baseComparacao.filter(b => b.count >= metaEfetiva && metaEfetiva > 0).length;
+  const diasComMeta = baseComparacao.filter(b => b.meta > 0 && b.count >= b.meta).length;
   const diasAbaixo  = baseComparacao.length - diasComMeta;
   const diasAtivos = buckets.filter(b => b.count > 0).length;
   const taxaMeta = baseComparacao.length > 0 ? Math.round((diasComMeta / baseComparacao.length) * 100) : 0;
-  const rotuloBase = gran === 'semana' ? 'semanas' : 'dias úteis';
+  const rotuloBase = gran === 'mes' ? 'meses' : gran === 'semana' ? 'semanas' : 'dias úteis';
   const periodo = gran === 'dia' ? 'dias' : (gran === 'semana' ? 'semanas' : 'meses');
   const granLabel = gran === 'dia' ? 'dia' : (gran === 'semana' ? 'sem' : 'mês');
 
@@ -15749,12 +15851,12 @@ function renderGraficoVisitasTemporal() {
   // o subtitulo do card, que tem largura de sobra.
   const subEl = container.closest('.ds-chart-card');
   const subAlvo = subEl ? subEl.querySelector('.ds-chart-card__subtitle') : null;
-  if (subAlvo && metaEfetiva > 0) subAlvo.textContent = `Agrupadas por período · meta ${metaDetalhe}`;
+  if (subAlvo) subAlvo.textContent = `Agrupadas por período · meta ${metaDetalhe}`;
 
   // A legenda e HTML fixo no cabecalho e nao sabe a granularidade. No modo
   // "Semana" nao existe barra de fim de semana, entao o item so confundia.
   const legFds = subEl ? subEl.querySelector('.dsd-leg-fds') : null;
-  if (legFds) legFds.style.display = (gran === 'semana') ? 'none' : 'inline-flex';
+  if (legFds) legFds.style.display = (gran === 'dia') ? 'inline-flex' : 'none';
 
   container.style.display = 'block';
   container.innerHTML = `
@@ -15763,7 +15865,7 @@ function renderGraficoVisitasTemporal() {
          papinha. O grafico ganha rolagem horizontal PROPRIA, so ele desliza,
          o resto da pagina fica parado. No desktop nada muda: cabe inteiro. -->
     <div data-rolax style="position:relative;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;">
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${buckets.length > 14 ? Math.max(560, buckets.length * 30) + 'px' : '100%'};height:auto;max-height:340px;display:block;">
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${buckets.length > 14 ? Math.max(560, buckets.length * 30) + 'px' : '100%'};height:auto;max-height:400px;display:block;">
         ${gridLines}
         ${bars}
         ${metaLine}
@@ -15778,7 +15880,7 @@ function renderGraficoVisitasTemporal() {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:8px;padding-top:8px;border-top:0.5px solid var(--neutral-100);font-size:11px;color:var(--neutral-600);flex-wrap:wrap;">
       <span><strong style="color:#3B6D11;">${diasComMeta} de ${baseComparacao.length} ${rotuloBase}</strong> na meta${diasAbaixo > 0 ? ` · <strong style="color:#854F0B;">${diasAbaixo} abaixo</strong>` : ''}</span>
       <span>Total: <strong style="color:var(--brand-navy);">${total} visita${total !== 1 ? 's' : ''}</strong></span>
-      <span style="margin-left:auto;color:#3B6D11;font-weight:600;">${taxaMeta}% acima da meta</span>
+      <span style="margin-left:auto;color:#3B6D11;font-weight:600;">${taxaMeta}% ${gran === 'mes' ? 'dos meses' : gran === 'semana' ? 'das semanas' : 'dos dias úteis'} na meta</span>
     </div>
   `;
 
@@ -15798,7 +15900,8 @@ function renderGraficoVisitasTemporal() {
       const meta = parseInt(g.dataset.meta, 10);
       tooltipCount.textContent = `${count} ${count === 1 ? 'visita' : 'visitas'}`;
       tooltipLabel.textContent = label;
-      tooltipMeta.textContent = count >= meta ? `✓ acima da meta (${meta})` : `↓ ${meta - count} abaixo da meta`;
+      const parcial = g.dataset.parcial === '1' ? ' até hoje' : '';
+      tooltipMeta.textContent = count >= meta ? `✓ na meta${parcial} (${meta})` : `↓ ${meta - count} abaixo da meta${parcial} (${meta})`;
       const barEl = g.querySelector('rect.dsd-bar') || g.querySelector('rect:last-child');
       const rect = barEl.getBoundingClientRect();
       const rectWrap = wrapper.getBoundingClientRect();
@@ -15834,11 +15937,14 @@ function renderGraficoVisitasTemporal() {
 // Handlers de granularidade e mês do gráfico temporal
 window.trocarGranDsdGrafico = function(gran) {
   window._dsdSemanaGranularidade = gran;
-  if (gran === 'mes' && window._dsdSemanaMesOffset === undefined) {
-    window._dsdSemanaMesOffset = 0;
-  }
-  renderGraficoVisitasTemporal();   // pinta ja, com o que tem em maos
-  atualizarDadosDoGrafico();        // e corrige com a janela certa
+  if (window._dsdSemanaMesOffset === undefined) window._dsdSemanaMesOffset = null;
+  // 9.32.494: não pinta com os dados da janela anterior (dava barras erradas por
+  // um instante); o gráfico fica esmaecido até chegar a janela certa.
+  atualizarDadosDoGrafico();
+};
+window.trocarVendedorDsdGrafico = function(id) {
+  window._dsdGrafNutri = id || '';
+  atualizarDadosDoGrafico();
 };
 
 // Sprint 9.32.98: editar meta diária (salva em localStorage e re-renderiza gráfico)
@@ -15908,7 +16014,7 @@ window._metaVisSalvar = function() {
 };
 
 window.trocarMesDsdGrafico = function(offset) {
-  window._dsdSemanaMesOffset = parseInt(offset, 10);
+  window._dsdSemanaMesOffset = (offset === 'u30' || offset === '' || offset == null) ? null : parseInt(offset, 10);
   // Sem esta busca, escolher outro mes aqui devolvia um mes inteiro zerado:
   // o dado desse mes nunca tinha sido trazido do banco.
   atualizarDadosDoGrafico();
@@ -37910,6 +38016,22 @@ function renderAdminDashboard() {
             <div style="background:#fff;border-radius:12px;padding:30px 14px;border:1px solid var(--neutral-200);text-align:center;color:var(--neutral-400);font-size:12px;grid-column:span 2;">Carregando KPIs...</div>
           </div>
 
+          <!-- 9.32.494: Visitas realizadas em seção própria -->
+          <div data-dash-section="visitas" class="dsd-stack-mobile">
+            <div class="ds-chart-card">
+              <div class="ds-chart-card__header" style="flex-wrap:wrap;gap:8px;">
+                <div>
+                  <div class="ds-chart-card__title">Visitas realizadas</div>
+                  <div class="ds-chart-card__subtitle">Por período · meta diária configurável</div>
+                </div>
+                <button onclick="window.editarMetaVisitasDia()" title="Ajustar meta" style="background:transparent;border:1px solid var(--neutral-200);width:32px;height:32px;border-radius:7px;cursor:pointer;color:var(--neutral-600);display:flex;align-items:center;justify-content:center;font-family:inherit;flex-shrink:0;">
+                  <span class="material-symbols-rounded" style="font-size:16px;">tune</span>
+                </button>
+              </div>
+              <div id="dsdVisitasSemana" style="min-height:200px;display:flex;align-items:center;justify-content:center;color:var(--neutral-400);font-size:12px;">Carregando...</div>
+            </div>
+          </div>
+
           <!-- Rankings (Nutris + Instituições) — em coluna no mobile -->
           <div data-dash-section="rankings" class="dsd-stack-mobile">
             <div class="ds-chart-card">
@@ -37934,18 +38056,6 @@ function renderAdminDashboard() {
 
           <!-- Visitas por semana + Distribuição por objetivo -->
           <div data-dash-section="semana-objetivo" class="dsd-stack-mobile">
-            <div class="ds-chart-card">
-              <div class="ds-chart-card__header" style="flex-wrap:wrap;gap:8px;">
-                <div>
-                  <div class="ds-chart-card__title">Visitas realizadas</div>
-                  <div class="ds-chart-card__subtitle">Por período · meta diária configurável</div>
-                </div>
-                <button onclick="window.editarMetaVisitasDia()" title="Ajustar meta" style="background:transparent;border:1px solid var(--neutral-200);width:32px;height:32px;border-radius:7px;cursor:pointer;color:var(--neutral-600);display:flex;align-items:center;justify-content:center;font-family:inherit;flex-shrink:0;">
-                  <span class="material-symbols-rounded" style="font-size:16px;">tune</span>
-                </button>
-              </div>
-              <div id="dsdVisitasSemana" style="min-height:200px;display:flex;align-items:center;justify-content:center;color:var(--neutral-400);font-size:12px;">Carregando...</div>
-            </div>
             <div class="ds-chart-card">
               <div class="ds-chart-card__header">
                 <div>
