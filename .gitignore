@@ -51,3 +51,7 @@ comparar-mapas.html
 faturamento.key
 faturamento_data_inline.json.gz
 *.enc.tmp
+
+# Publicacao automatica (9.32.500): o pedido e o resultado ficam so nesta maquina
+publicar.pedido
+publicar.status
